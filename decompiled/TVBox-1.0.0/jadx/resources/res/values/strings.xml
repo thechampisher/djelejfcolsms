@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">İSA TV HD</string>
+    <string name="build_libvlc_revision">0b8dc65</string>
+    <string name="build_vlc_revision">586dd059ac</string>
+    <string name="status_bar_notification_info_overflow">999+</string>
+</resources>
