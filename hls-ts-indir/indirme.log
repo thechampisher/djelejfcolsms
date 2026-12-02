@@ -1,0 +1,36 @@
+mime type is not rfc8216 compliant
+[in#0 @ 0xb400007212896280] Opening 'http://192.142.27.71:80/hls/e701464c45a398c491eee2999bcd8ad9/988854_2995.ts' for reading
+[in#0 @ 0xb400007212896280] Opening 'http://192.142.27.71:80/hls/e5461f4acbdc19659544e539af280b19/988854_2996.ts' for reading
+Input #0, hls, from 'http://line.watchtivo-8k.com/play/live.php?mac=00:1A:79:A8:B7:16&stream=988854&extension=m3u8':
+  Duration: N/A, start: 29950.520000, bitrate: N/A
+  Program 0 
+    Metadata:
+      variant_bitrate : 0
+  Stream #0:0[0x0]: Video: h264 (High) ([27][0][0][0] / 0x001B), yuv420p(tv, bt709), 1920x1080 [SAR 1:1 DAR 16:9], 25 fps, 25 tbr, 90k tbn, start 29950.520000
+    Metadata:
+      variant_bitrate : 0
+  Stream #0:1[0x0](TUR): Audio: aac (LC) ([15][0][0][0] / 0x000F), 48000 Hz, stereo, fltp, start 29950.520000
+    Metadata:
+      variant_bitrate : 0
+Stream mapping:
+  Stream #0:0 -> #0:0 (copy)
+  Stream #0:1 -> #0:1 (copy)
+Output #0, mpegts, to '/data/data/com.termux/files/home/hls-ts-indir/yayin.ts':
+  Metadata:
+    encoder         : Lavf62.12.102
+  Stream #0:0: Video: h264 (High) ([27][0][0][0] / 0x001B), yuv420p(tv, bt709), 1920x1080 [SAR 1:1 DAR 16:9], q=2-31, 25 fps, 25 tbr, 90k tbn
+    Metadata:
+      variant_bitrate : 0
+  Stream #0:1(TUR): Audio: aac (LC) ([15][0][0][0] / 0x000F), 48000 Hz, stereo, fltp
+    Metadata:
+      variant_bitrate : 0
+Press [q] to stop, [?] for help
+frame=  239 fps=0.0 q=-1.0 size=    4352KiB time=00:00:09.55 bitrate=3730.3kbits/s speed=19.1x elapsed=0:00:00.50    [http @ 0xb4000072128e3000] Opening 'http://192.142.27.71:80/hls/09698c06605be6e07a5b36a19b7a0457/988854_2997.ts' for reading
+frame=  325 fps=325 q=-1.0 size=    5888KiB time=00:00:13.00 bitrate=3710.3kbits/s speed=  13x elapsed=0:00:01.00    frame=  460 fps=307 q=-1.0 size=    8192KiB time=00:00:18.38 bitrate=3649.3kbits/s speed=12.3x elapsed=0:00:01.50    frame=  748 fps=374 q=-1.0 size=   13568KiB time=00:00:29.92 bitrate=3714.9kbits/s speed=  15x elapsed=0:00:02.00    frame=  748 fps=299 q=-1.0 size=   13568KiB time=00:00:29.92 bitrate=3714.9kbits/s speed=  12x elapsed=0:00:02.50    frame=  748 fps=249 q=-1.0 size=   13568KiB time=00:00:29.92 bitrate=3714.9kbits/s speed=9.97x elapsed=0:00:03.00    frame=  748 fps=214 q=-1.0 size=   13568KiB time=00:00:29.92 bitrate=3714.9kbits/s speed=8.55x elapsed=0:00:03.50    frame=  748 fps=187 q=-1.0 size=   13568KiB time=00:00:29.92 bitrate=3714.9kbits/s speed=7.48x elapsed=0:00:04.00    frame=  748 fps=166 q=-1.0 size=   13568KiB time=00:00:29.92 bitrate=3714.9kbits/s speed=6.65x elapsed=0:00:04.50    frame=  748 fps=150 q=-1.0 size=   13568KiB time=00:00:29.92 bitrate=3714.9kbits/s speed=5.98x elapsed=0:00:05.00    frame=  748 fps=136 q=-1.0 size=   13568KiB time=00:00:29.92 bitrate=3714.9kbits/s speed=5.44x elapsed=0:00:05.50    frame=  748 fps=125 q=-1.0 size=   13568KiB time=00:00:29.92 bitrate=3714.9kbits/s speed=4.98x elapsed=0:00:06.00    frame=  748 fps=115 q=-1.0 size=   13568KiB time=00:00:29.92 bitrate=3714.9kbits/s speed= 4.6x elapsed=0:00:06.50    frame=  748 fps=107 q=-1.0 size=   13568KiB time=00:00:29.92 bitrate=3714.9kbits/s speed=4.27x elapsed=0:00:07.00    frame=  748 fps=100 q=-1.0 size=   13568KiB time=00:00:29.92 bitrate=3714.9kbits/s speed=3.99x elapsed=0:00:07.50    frame=  748 fps= 93 q=-1.0 size=   13568KiB time=00:00:29.92 bitrate=3714.9kbits/s speed=3.74x elapsed=0:00:08.00    frame=  748 fps= 88 q=-1.0 size=   13568KiB time=00:00:29.92 bitrate=3714.9kbits/s speed=3.52x elapsed=0:00:08.50    frame=  748 fps= 83 q=-1.0 size=   13568KiB time=00:00:29.92 bitrate=3714.9kbits/s speed=3.32x elapsed=0:00:09.00    [in#0/hls @ 0xb400007212896280] Opening 'http://192.142.27.71:80/live/play/SzBsRmQzUlZaRk5YTVU5ak9WSnlabHBOYjJreldsUlVjbE1yT0VOQ1UxRjJabVZIU2l0NFJpdFpRVDA9/988854' for reading
+frame=  748 fps= 79 q=-1.0 size=   13568KiB time=00:00:29.92 bitrate=3714.9kbits/s speed=3.15x elapsed=0:00:09.50    [http @ 0xb4000072128c4700] HTTP error 509 
+[in#0/hls @ 0xb400007212896280] Failed to reload playlist 0
+[in#0/hls @ 0xb400007212896280] Opening 'http://192.142.27.71:80/live/play/SzBsRmQzUlZaRk5YTVU5ak9WSnlabHBOYjJreldsUlVjbE1yT0VOQ1UxRjJabVZIU2l0NFJpdFpRVDA9/988854' for reading
+frame=  750 fps= 75 q=-1.0 size=   13568KiB time=00:00:30.00 bitrate=3705.0kbits/s speed=   3x elapsed=0:00:10.00    [http @ 0xb4000072128c4700] HTTP error 509 
+[in#0/hls @ 0xb400007212896280] Failed to reload playlist 0
+[out#0/mpegts @ 0xb40000721281bc00] video:12861KiB audio:469KiB subtitle:0KiB other streams:0KiB global headers:0KiB muxing overhead: 3.690849%
+frame=  750 fps= 75 q=-1.0 Lsize=   13822KiB time=00:00:30.00 bitrate=3774.3kbits/s speed=   3x elapsed=0:00:10.01    

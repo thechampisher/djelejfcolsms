@@ -1,0 +1,36 @@
+Chrome teşhis sunucusu: http://127.0.0.1:8091/
+Ana yayın sunucusu korunuyor: 8090
+[8091] "GET / HTTP/1.1" 200 -
+[8091] "GET / HTTP/1.1" 200 -
+[8091] "POST /start HTTP/1.1" 202 -
+[8091] "GET /status?_=1796196278451 HTTP/1.1" 200 -
+[8091] "GET /favicon.ico HTTP/1.1" 404 -
+[8091] "GET /live.m3u8 HTTP/1.1" 200 -
+[8091] "GET /segments/seg_00000001.ts HTTP/1.1" 200 -
+[PROXY HATA] ConnectionResetError(104, 'Connection reset by peer')
+[8091] code 502, message 8090 bağlantı hatası
+[8091] "GET /segments/seg_00000001.ts HTTP/1.1" 502 -
+[8091] "GET /segments/seg_00000077.ts HTTP/1.1" 200 -
+[8091] "GET /segments/seg_00000078.ts HTTP/1.1" 200 -
+[8091] "GET /segments/seg_00000079.ts HTTP/1.1" 200 -
+[8091] "GET /live.m3u8 HTTP/1.1" 200 -
+[8091] "GET /segments/seg_00000080.ts HTTP/1.1" 200 -
+[8091] "GET / HTTP/1.1" 200 -
+[8091] "POST /start HTTP/1.1" 202 -
+[8091] "GET /status?_=1796196298704 HTTP/1.1" 200 -
+[8091] "GET /live.m3u8 HTTP/1.1" 200 -
+[8091] "GET /segments/seg_00000001.ts HTTP/1.1" 200 -
+[PROXY HATA] ConnectionResetError(104, 'Connection reset by peer')
+[8091] code 502, message 8090 bağlantı hatası
+[8091] "GET /segments/seg_00000001.ts HTTP/1.1" 502 -
+[8091] "GET /segments/seg_00000079.ts HTTP/1.1" 200 -
+[8091] "GET /segments/seg_00000080.ts HTTP/1.1" 200 -
+[8091] "GET /segments/seg_00000081.ts HTTP/1.1" 200 -
+[8091] "GET /live.m3u8 HTTP/1.1" 200 -
+[8091] "GET /segments/seg_00000082.ts HTTP/1.1" 200 -
+[8091] "GET /live.m3u8 HTTP/1.1" 200 -
+[8091] "GET /segments/seg_00000083.ts HTTP/1.1" 200 -
+[8091] "GET /live.m3u8 HTTP/1.1" 200 -
+[8091] "GET /segments/seg_00000084.ts HTTP/1.1" 200 -
+[8091] "GET /live.m3u8 HTTP/1.1" 200 -
+[8091] "GET /segments/seg_00000085.ts HTTP/1.1" 200 -

@@ -1,0 +1,766 @@
+import os
+import re
+import time
+import math
+import uuid
+import signal
+import threading
+import urllib.request
+import urllib.parse
+from pathlib import Path
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+BASE = Path.home() / "hls-ts-indir"
+RUNS = BASE / "runs"
+
+SOURCE = (
+    "http://line.watchtivo-8k.com/play/live.php"
+    "?mac=00:1A:79:A8:B7:16"
+    "&stream=988854"
+    "&extension=m3u8"
+)
+
+HOST = "0.0.0.0"
+PORT = 8090
+
+WORKERS = 3
+WORKER_OFFSETS = (0, 4, 7)
+WORKER_PERIOD = 10
+
+RETRY_SECONDS = 3
+REQUEST_TIMEOUT = 20
+KEEP_SEGMENTS = 4
+
+USER_AGENT = "Mozilla/5.0"
+
+BASE.mkdir(parents=True, exist_ok=True)
+RUNS.mkdir(parents=True, exist_ok=True)
+
+run_id = time.strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:5]
+run_dir = RUNS / run_id
+run_dir.mkdir(parents=True, exist_ok=True)
+
+lock = threading.RLock()
+
+segments = []
+seen = set()
+pending = set()
+
+initialized = False
+start_sequence = None
+next_local_sequence = 0
+old_runs_cleaned = False
+
+
+def log(*args):
+    print(time.strftime("[%H:%M:%S]"), *args, flush=True)
+
+
+def request(url, referer=None):
+    headers = {
+        "User-Agent": USER_AGENT,
+        "Accept": "*/*",
+        "Connection": "keep-alive",
+    }
+
+    if referer:
+        headers["Referer"] = referer
+
+    req = urllib.request.Request(url, headers=headers)
+
+    with urllib.request.urlopen(req, timeout=REQUEST_TIMEOUT) as response:
+        data = response.read()
+        final_url = response.geturl()
+
+    return data, final_url
+
+
+def parse_playlist(text, playlist_url):
+    media_sequence = 0
+    match = re.search(
+        r"#EXT-X-MEDIA-SEQUENCE\s*:\s*(\d+)",
+        text
+    )
+
+    if match:
+        media_sequence = int(match.group(1))
+
+    result = []
+    duration = None
+    index = 0
+
+    for raw in text.splitlines():
+        line = raw.strip()
+
+        if not line:
+            continue
+
+        if line.startswith("#EXTINF:"):
+            value = line.split(":", 1)[1].split(",", 1)[0]
+            try:
+                duration = float(value)
+            except ValueError:
+                duration = 8.0
+            continue
+
+        if line.startswith("#"):
+            continue
+
+        if duration is None:
+            continue
+
+        segment_url = urllib.parse.urljoin(playlist_url, line)
+
+        result.append({
+            "source_sequence": media_sequence + index,
+            "duration": duration,
+            "url": segment_url,
+            "name": urllib.parse.urlparse(segment_url).path.split("/")[-1],
+        })
+
+        index += 1
+        duration = None
+
+    return result
+
+
+def fetch_media_playlist(url, referer=None, depth=0):
+    if depth > 3:
+        raise RuntimeError("M3U8 yönlendirme sınırı aşıldı")
+
+    data, final_url = request(url, referer)
+    text = data.decode("utf-8", errors="replace")
+
+    if "#EXTM3U" not in text:
+        raise RuntimeError("Geçerli M3U8 alınamadı")
+
+    if "#EXT-X-STREAM-INF" in text:
+        lines = [x.strip() for x in text.splitlines()]
+        variants = []
+
+        for i, line in enumerate(lines):
+            if not line.startswith("#EXT-X-STREAM-INF:"):
+                continue
+
+            match = re.search(r"BANDWIDTH=(\d+)", line)
+            bandwidth = int(match.group(1)) if match else 0
+
+            for following in lines[i + 1:]:
+                if following and not following.startswith("#"):
+                    variants.append((
+                        bandwidth,
+                        urllib.parse.urljoin(final_url, following)
+                    ))
+                    break
+
+        if not variants:
+            raise RuntimeError("Master playlist içinde alt yayın bulunamadı")
+
+        variants.sort(reverse=True)
+
+        return fetch_media_playlist(
+            variants[0][1],
+            final_url,
+            depth + 1
+        )
+
+    items = parse_playlist(text, final_url)
+
+    if not items:
+        raise RuntimeError("M3U8 içinde TS segmenti bulunamadı")
+
+    return final_url, items
+
+
+def fetch_from_first_url():
+    # Her işçi her çalışmasında ilk URL'den başlar.
+    data, redirected_url = request(SOURCE)
+    text = data.decode("utf-8", errors="replace")
+
+    if "#EXTM3U" not in text:
+        raise RuntimeError("İlk URL M3U8 döndürmedi")
+
+    if "#EXT-X-STREAM-INF" in text:
+        lines = [x.strip() for x in text.splitlines()]
+        variants = []
+
+        for i, line in enumerate(lines):
+            if not line.startswith("#EXT-X-STREAM-INF:"):
+                continue
+
+            match = re.search(r"BANDWIDTH=(\d+)", line)
+            bandwidth = int(match.group(1)) if match else 0
+
+            for following in lines[i + 1:]:
+                if following and not following.startswith("#"):
+                    variants.append((
+                        bandwidth,
+                        urllib.parse.urljoin(redirected_url, following)
+                    ))
+                    break
+
+        if not variants:
+            raise RuntimeError("Alt yayın bulunamadı")
+
+        variants.sort(reverse=True)
+
+        return fetch_media_playlist(
+            variants[0][1],
+            redirected_url
+        )
+
+    items = parse_playlist(text, redirected_url)
+
+    if not items:
+        raise RuntimeError("M3U8 içinde TS bulunamadı")
+
+    return redirected_url, items
+
+
+def choose_segment(items):
+    global initialized, start_sequence
+
+    with lock:
+        if not initialized:
+            initial = items[-KEEP_SEGMENTS:]
+
+            start_sequence = initial[0]["source_sequence"]
+            initialized = True
+
+            log(
+                "[BAŞLANGIÇ] Kaynak sıra:",
+                start_sequence,
+                "-",
+                initial[-1]["source_sequence"]
+            )
+
+        candidates = sorted(
+            (
+                item for item in items
+                if item["source_sequence"] >= start_sequence
+            ),
+            key=lambda x: x["source_sequence"]
+        )
+
+        for item in candidates:
+            key = (
+                item["source_sequence"],
+                item["name"]
+            )
+
+            if key in seen or key in pending:
+                continue
+
+            pending.add(key)
+            return item, key
+
+    return None
+
+
+def publish_manifest():
+    if not segments:
+        return
+
+    ordered = sorted(
+        segments,
+        key=lambda x: x["sequence"]
+    )
+
+    target_duration = max(
+        1,
+        math.ceil(max(x["duration"] for x in ordered))
+    )
+
+    lines = [
+        "#EXTM3U",
+        "#EXT-X-VERSION:3",
+        "#EXT-X-TARGETDURATION:" + str(target_duration),
+        "#EXT-X-MEDIA-SEQUENCE:" + str(ordered[0]["sequence"]),
+    ]
+
+    for item in ordered:
+        lines.append("#EXTINF:{:.3f},".format(item["duration"]))
+        lines.append(item["uri"])
+
+    temp = BASE / "live.m3u8.tmp"
+    target = BASE / "live.m3u8"
+
+    temp.write_text(
+        "\n".join(lines) + "\n",
+        encoding="utf-8"
+    )
+
+    os.replace(temp, target)
+
+
+def cleanup_old_runs():
+    global old_runs_cleaned
+
+    if old_runs_cleaned:
+        return
+
+    for folder in RUNS.iterdir():
+        if not folder.is_dir() or folder == run_dir:
+            continue
+
+        for old_file in folder.glob("*.ts"):
+            try:
+                old_file.unlink()
+                log("[TEMİZLİK] Önceki çalışmadan silindi:", old_file.name)
+            except OSError as error:
+                log("[TEMİZLİK] Silinemedi:", error)
+
+    old_runs_cleaned = True
+
+
+def has_ts_sync(data):
+    return (
+        len(data) >= 376
+        and data[0] == 0x47
+        and data[188] == 0x47
+    )
+
+
+def save_segment(segment, media_url, key, worker_id):
+    global next_local_sequence
+
+    try:
+        # TS isteği, yönlendirilmiş medya M3U8 adresini Referer kullanır.
+        data, _ = request(
+            segment["url"],
+            media_url
+        )
+
+        if not has_ts_sync(data):
+            raise RuntimeError("Geçerli TS senkron baytı bulunamadı")
+
+        filename = (
+            "seg_{}_{}.ts".format(
+                segment["source_sequence"],
+                uuid.uuid4().hex[:6]
+            )
+        )
+
+        target = run_dir / filename
+        temporary = run_dir / (filename + ".part")
+
+        temporary.write_bytes(data)
+        os.replace(temporary, target)
+
+        old_files = []
+
+        with lock:
+            local_sequence = next_local_sequence
+            next_local_sequence += 1
+
+            item = {
+                "sequence": local_sequence,
+                "source_sequence": segment["source_sequence"],
+                "duration": segment["duration"],
+                "uri": "runs/{}/{}".format(run_id, filename),
+                "path": target,
+            }
+
+            segments.append(item)
+            seen.add(key)
+            pending.discard(key)
+
+            segments.sort(key=lambda x: x["sequence"])
+
+            # Son 4 segment tutulur.
+            while len(segments) > KEEP_SEGMENTS:
+                removed = segments.pop(0)
+                old_files.append(removed["path"])
+
+            # Önce manifest güncellenir.
+            publish_manifest()
+
+            # Manifestten çıkan dosyalar sonra silinir.
+            for old_file in old_files:
+                try:
+                    if old_file.exists():
+                        old_file.unlink()
+                        log(
+                            "[TEMİZLİK] Eski TS silindi:",
+                            old_file.name
+                        )
+                except OSError as error:
+                    log("[TEMİZLİK] Silinemedi:", error)
+
+            cleanup_old_runs()
+
+        log(
+            "[İŞÇİ {}] İNDİRİLDİ".format(worker_id),
+            filename,
+            "Kaynak sıra:",
+            segment["source_sequence"],
+            "Boyut:",
+            round(len(data) / 1024, 1),
+            "KB",
+            "Kuyruk:",
+            len(segments),
+            "/",
+            KEEP_SEGMENTS
+        )
+
+    except Exception:
+        with lock:
+            pending.discard(key)
+        raise
+
+
+def worker_job(worker_id):
+    log("[İŞÇİ {}] İlk URL kontrolü".format(worker_id))
+
+    media_url, items = fetch_from_first_url()
+
+    selected = choose_segment(items)
+
+    if selected is None:
+        log("[İŞÇİ {}] Yeni TS henüz yok".format(worker_id))
+        return
+
+    segment, key = selected
+
+    log(
+        "[İŞÇİ {}] Segment alınıyor:".format(worker_id),
+        segment["source_sequence"]
+    )
+
+    save_segment(
+        segment,
+        media_url,
+        key,
+        worker_id
+    )
+
+
+def worker_loop(worker_id, start_time, offset):
+    # OYNAT düğmesine basılana kadar indirme yapma.
+    if not started.wait():
+        return
+    next_run = start_time + offset
+
+    while not stopping.is_set():
+        wait_time = next_run - time.monotonic()
+
+        if wait_time > 0:
+            if stopping.wait(wait_time):
+                return
+
+        if stopping.is_set():
+            return
+
+        try:
+            worker_job(worker_id)
+
+        except Exception as error:
+            log(
+                "[İŞÇİ {}] HATA:".format(worker_id),
+                str(error)
+            )
+
+        # Aynı işçi 9 saniyelik periyodunu korur.
+        next_run += WORKER_PERIOD
+
+        now = time.monotonic()
+
+        # İş uzarsa kaçırılmış çalışma zamanlarını atlar.
+        if next_run <= now:
+            missed = int((now - next_run) // WORKER_PERIOD) + 1
+            next_run += missed * WORKER_PERIOD
+
+            log(
+                "[İŞÇİ {}] Kaçırılan zaman dilimi:".format(worker_id),
+                missed
+            )
+
+
+HTML = r"""<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>HLS Canlı Yayın</title>
+<style>
+html,body{margin:0;width:100%;height:100%;background:#000;color:#fff;font-family:Arial,sans-serif}
+body{display:flex;align-items:center;justify-content:center}
+video{width:100%;height:100%;background:#000;object-fit:contain}
+#startPanel{position:fixed;inset:0;z-index:10;background:#000;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:16px}
+#playButton{border:0;border-radius:9px;padding:17px 45px;background:#168a42;color:white;font-size:22px;font-weight:bold}
+#status{font-size:14px;color:#ddd}
+</style>
+</head>
+<body>
+<div id="startPanel">
+<button id="playButton">▶ OYNAT</button>
+<div id="status">Başlamak için OYNAT düğmesine basın</div>
+</div>
+<video id="video" controls playsinline></video>
+<script src="https://cdn.jsdelivr.net/npm/hls.js@latest"></script>
+<script>
+const video=document.getElementById("video");
+const panel=document.getElementById("startPanel");
+const button=document.getElementById("playButton");
+const statusBox=document.getElementById("status");
+let hls=null;
+let started=false;
+
+button.addEventListener("click",async()=>{
+    if(started)return;
+    started=true;
+    button.disabled=true;
+    statusBox.textContent="Yayın hazırlanıyor...";
+
+    try{
+        const response=await fetch("/start",{method:"POST",cache:"no-store"});
+        if(!response.ok)throw new Error("Sunucu başlatma hatası");
+        statusBox.textContent="Segmentler indiriliyor...";
+        waitForManifest();
+    }catch(error){
+        started=false;
+        button.disabled=false;
+        statusBox.textContent="Başlatılamadı: "+error.message;
+    }
+});
+
+function startPlayer(){
+    if(hls)return;
+
+    if(Hls.isSupported()){
+        hls=new Hls({
+            enableWorker:true,
+            lowLatencyMode:false,
+            liveSyncDurationCount:1,
+            liveMaxLatencyDurationCount:5,
+            maxLiveSyncPlaybackRate:1.5,
+            backBufferLength:12,
+            maxBufferLength:20,
+            manifestLoadingMaxRetry:10,
+            levelLoadingMaxRetry:10,
+            fragLoadingMaxRetry:10
+        });
+
+        hls.loadSource("/live.m3u8");
+        hls.attachMedia(video);
+
+        hls.on(Hls.Events.MANIFEST_PARSED,()=>{
+            panel.style.display="none";
+            video.play().catch(()=>{});
+        });
+
+        hls.on(Hls.Events.ERROR,(event,data)=>{
+            if(data.fatal){
+                statusBox.textContent="Yayın yeniden bağlanıyor...";
+                hls.startLoad();
+                if(data.type===Hls.ErrorTypes.MEDIA_ERROR)hls.recoverMediaError();
+            }
+        });
+    }else if(video.canPlayType("application/vnd.apple.mpegurl")){
+        video.src="/live.m3u8";
+        video.play().catch(()=>{});
+        panel.style.display="none";
+    }else{
+        statusBox.textContent="Tarayıcı HLS desteklemiyor";
+    }
+}
+
+async function waitForManifest(){
+    if(!started)return;
+
+    try{
+        const response=await fetch("/live.m3u8?check="+Date.now(),{cache:"no-store"});
+        if(response.ok){
+            const text=await response.text();
+            if(text.includes("#EXTINF")){
+                startPlayer();
+                return;
+            }
+        }
+    }catch(error){}
+
+    statusBox.textContent="İlk segment bekleniyor...";
+    setTimeout(waitForManifest,1000);
+}
+</script>
+</body>
+</html>
+"""
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def send_data(self, data, content_type, cache):
+        self.send_response(200)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", cache)
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_POST(self):
+        path = urllib.parse.urlparse(self.path).path
+
+        if path != "/start":
+            self.send_error(404)
+            return
+
+        if not started.is_set():
+            log("[BAŞLAT] Eski TS segmentleri temizleniyor...")
+
+            with lock:
+                for folder in RUNS.iterdir():
+                    if not folder.is_dir():
+                        continue
+                    for old_file in folder.glob("*.ts"):
+                        try:
+                            old_file.unlink()
+                            log("[TEMİZLİK] Silindi:", old_file.name)
+                        except OSError as error:
+                            log("[TEMİZLİK] Silinemedi:", error)
+
+                for temp in RUNS.rglob("*.part"):
+                    try:
+                        temp.unlink()
+                    except OSError:
+                        pass
+
+                manifest = BASE / "live.m3u8"
+                if manifest.exists():
+                    manifest.unlink()
+
+                segments.clear()
+                seen.clear()
+                pending.clear()
+
+            log("[BAŞLAT] İşçiler etkinleştiriliyor.")
+            started.set()
+
+        body = b'{"started":true}'
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        path = urllib.parse.urlparse(self.path).path
+
+        if path in ("/", "/index.html"):
+            self.send_data(
+                HTML.encode("utf-8"),
+                "text/html; charset=utf-8",
+                "no-store"
+            )
+            return
+
+        if path == "/live.m3u8":
+            target = BASE / "live.m3u8"
+
+            if not target.is_file():
+                self.send_error(404, "Yayın henüz hazır değil")
+                return
+
+            self.send_data(
+                target.read_bytes(),
+                "application/vnd.apple.mpegurl",
+                "no-store"
+            )
+            return
+
+        relative = urllib.parse.unquote(path.lstrip("/"))
+        target = (BASE / relative).resolve()
+
+        try:
+            target.relative_to(BASE.resolve())
+        except ValueError:
+            self.send_error(403)
+            return
+
+        if not target.is_file():
+            self.send_error(404)
+            return
+
+        content_type = (
+            "video/mp2t"
+            if target.suffix.lower() == ".ts"
+            else "application/octet-stream"
+        )
+
+        cache = (
+            "public, max-age=3600"
+            if target.suffix.lower() == ".ts"
+            else "no-store"
+        )
+
+        try:
+            self.send_data(
+                target.read_bytes(),
+                content_type,
+                cache
+            )
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+
+
+stopping = threading.Event()
+started = threading.Event()
+
+
+def main():
+    log("HLS KUYRUK BAŞLADI")
+    log("İşçi sırası: 1 (0s) -> 2 (4s) -> 3 (7s) -> 1 (10s)")
+    log("İşçi başlangıç aralıkları: 0, 4, 7 saniye")
+    log("Her işçinin tekrar süresi:", WORKER_PERIOD, "saniye")
+    log("Kuyrukta tutulacak segment:", KEEP_SEGMENTS)
+    log("Tarayıcı: http://127.0.0.1:{}/".format(PORT))
+
+    try:
+        server = ThreadingHTTPServer((HOST, PORT), Handler)
+    except OSError as error:
+        log("SUNUCU BAŞLATILAMADI:", error)
+        log("8090 portunu kullanan işlem kontrol edilmeli.")
+        return
+
+    server_thread = threading.Thread(
+        target=server.serve_forever,
+        daemon=True
+    )
+    server_thread.start()
+
+    start_time = time.monotonic() + 0.3
+    threads = []
+
+    for worker_id in range(1, WORKERS + 1):
+        offset = WORKER_OFFSETS[worker_id - 1]
+
+        thread = threading.Thread(
+            target=worker_loop,
+            args=(worker_id, start_time, offset),
+            daemon=True
+        )
+
+        thread.start()
+        threads.append(thread)
+
+    try:
+        while True:
+            time.sleep(1)
+
+    except KeyboardInterrupt:
+        log("Durduruluyor...")
+        stopping.set()
+
+        for thread in threads:
+            thread.join(timeout=2)
+
+        server.shutdown()
+        server.server_close()
+
+
+if __name__ == "__main__":
+    main()

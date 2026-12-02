@@ -1,0 +1,10 @@
+nohup: ignoring input
+Oynatıcı hazır: http://127.0.0.1:8090/
+[PLAYER] "GET / HTTP/1.1" 200 -
+[PLAYER] "GET / HTTP/1.1" 200 -
+[PLAYER] "GET /yayin.mp4 HTTP/1.1" 206 -
+[PLAYER] "GET /yayin.mp4 HTTP/1.1" 206 -
+[PLAYER] "GET / HTTP/1.1" 200 -
+[PLAYER] "GET /yayin.mp4 HTTP/1.1" 206 -
+[PLAYER] "GET /yayin.mp4 HTTP/1.1" 206 -
+[PLAYER] "GET /yayin.mp4 HTTP/1.1" 206 -

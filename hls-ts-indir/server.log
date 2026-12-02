@@ -1,0 +1,569 @@
+nohup: ignoring input
+Traceback (most recent call last):
+  File "<frozen runpy>", line 198, in _run_module_as_main
+  File "<frozen runpy>", line 88, in _run_code
+  File "/data/data/com.termux/files/usr/lib/python3.13/http/server.py", line 1341, in <module>
+    test(
+    ~~~~^
+        HandlerClass=handler_class,
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    ...<3 lines>...
+        protocol=args.protocol,
+        ^^^^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "/data/data/com.termux/files/usr/lib/python3.13/http/server.py", line 1288, in test
+    with ServerClass(addr, HandlerClass) as httpd:
+         ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^
+  File "/data/data/com.termux/files/usr/lib/python3.13/socketserver.py", line 457, in __init__
+    self.server_bind()
+    ~~~~~~~~~~~~~~~~^^
+  File "/data/data/com.termux/files/usr/lib/python3.13/http/server.py", line 1335, in server_bind
+    return super().server_bind()
+           ~~~~~~~~~~~~~~~~~~~^^
+  File "/data/data/com.termux/files/usr/lib/python3.13/http/server.py", line 140, in server_bind
+    socketserver.TCPServer.server_bind(self)
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^
+  File "/data/data/com.termux/files/usr/lib/python3.13/socketserver.py", line 478, in server_bind
+    self.socket.bind(self.server_address)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^
+OSError: [Errno 98] Address already in use
+127.0.0.1 - - [02/Dec/2026 01:12:12] "GET /yayin.ts HTTP/1.1" 200 -
+[11:14:59] [LİSTE] live: 812 kayıt
+[11:15:00] [LİSTE] movies: 8627 kayıt
+[11:15:01] [LİSTE] series: 53238 kayıt
+[11:15:01] CANLI TV: 812
+[11:15:01] FİLMLER: 8627
+[11:15:01] DİZİ BÖLÜMLERİ: 53238
+[11:15:01] VLC başlıkları etkin: User-Agent / Origin / Referer / Cookie
+[11:15:01] TS doğrudan aktarım etkin.
+[11:15:01] HLS canlı ve VOD desteği etkin.
+[11:15:01] Adres: http://127.0.0.1:8090
+[11:15:01] [HTTP] "GET /status HTTP/1.1" 200 -
+[11:15:05] [HTTP] "GET / HTTP/1.1" 200 -
+[11:15:05] [HTTP] "GET /api/library?kind=live HTTP/1.1" 200 -
+[11:15:39] [LİSTE] live: 812 kayıt
+[11:15:39] [LİSTE] movies: 8627 kayıt
+[11:15:41] [LİSTE] series: 53238 kayıt
+[11:15:41] CANLI TV: 812
+[11:15:41] FİLMLER: 8627
+[11:15:41] DİZİ BÖLÜMLERİ: 53238
+[11:15:41] VLC başlıkları etkin: User-Agent / Origin / Referer / Cookie
+[11:15:41] TS doğrudan aktarım etkin.
+[11:15:41] HLS canlı ve VOD desteği etkin.
+[11:15:41] Adres: http://127.0.0.1:8090
+[11:15:41] [HTTP] "GET / HTTP/1.1" 200 -
+[11:15:41] [HTTP] "GET /api/library?kind=live HTTP/1.1" 200 -
+[11:15:41] [HTTP] "GET /status HTTP/1.1" 200 -
+[11:15:42] [HTTP] "GET / HTTP/1.1" 200 -
+[11:15:42] [HTTP] "GET /api/library?kind=live HTTP/1.1" 200 -
+[11:16:05] [HTTP] "GET / HTTP/1.1" 200 -
+[11:16:05] [HTTP] "GET /api/library?kind=live HTTP/1.1" 200 -
+[11:16:18] [ESKİ TS SEGMENTLERİ TEMİZLENDİ]
+[11:16:18] [SEÇİLDİ] Watchtivo Spor
+[11:16:18] [YAYIN TÜRÜ] TS
+[11:16:18] [HTTP] "POST /select HTTP/1.1" 200 -
+[11:16:22] [ESKİ TS SEGMENTLERİ TEMİZLENDİ]
+[11:16:22] [SEÇİLDİ] Watchtivo Spor
+[11:16:23] [YAYIN TÜRÜ] TS
+[11:16:23] [HTTP] "POST /select HTTP/1.1" 200 -
+[11:16:26] [HTTP] "GET /api/library?kind=series HTTP/1.1" 200 -
+[11:16:38] [HTTP] "GET /api/library?kind=movies HTTP/1.1" 200 -
+[11:16:39] [ESKİ TS SEGMENTLERİ TEMİZLENDİ]
+[11:16:39] [SEÇİLDİ] A Story of Derry (2026)
+[11:16:39] [YAYIN TÜRÜ] MEDIA
+[11:16:39] [HTTP] "POST /select HTTP/1.1" 200 -
+[11:16:40] [HTTP] "GET /stream HTTP/1.1" 206 -
+[11:16:40] [STREAM BAŞLADI] A Story of Derry (2026) | HTTP 206 | Range bytes=0-
+[11:16:41] [HTTP] "GET /api/library?kind=live HTTP/1.1" 200 -
+[11:16:41] [STREAM] Tarayıcı bağlantıyı kapattı.
+[11:16:42] [ESKİ TS SEGMENTLERİ TEMİZLENDİ]
+[11:16:42] [SEÇİLDİ] BEIN SPORTS 1 UHD
+[11:16:42] [YAYIN TÜRÜ] HLS
+[11:16:42] [HLS BAŞLADI] BEIN SPORTS 1 UHD
+[11:16:42] [HTTP] "POST /select HTTP/1.1" 200 -
+[11:16:42] [HTTP] "GET /status HTTP/1.1" 200 -
+[11:16:43] [HTTP] "GET /status HTTP/1.1" 200 -
+[11:16:43] [HTTP] "GET /status HTTP/1.1" 200 -
+[11:16:44] [HLS TS İNDİRİLİYOR] BEIN SPORTS 1 UHD
+[11:16:44] [HTTP] "GET /status HTTP/1.1" 200 -
+[11:16:45] [HTTP] "GET /status HTTP/1.1" 200 -
+[11:16:45] [HTTP] "GET /status HTTP/1.1" 200 -
+[11:16:46] [HTTP] "GET /status HTTP/1.1" 200 -
+[11:16:46] [HTTP] "GET /status HTTP/1.1" 200 -
+[11:16:47] [TS HAZIR] seg_00000001.ts 5.13 MB
+[11:16:47] [HTTP] "GET /status HTTP/1.1" 200 -
+[11:16:47] [HTTP] "GET /live.m3u8 HTTP/1.1" 200 -
+[11:16:47] [HTTP] "GET /live.m3u8 HTTP/1.1" 200 -
+[11:16:47] [HTTP] "GET /segments/seg_00000001.ts HTTP/1.1" 200 -
+[11:16:50] [HTTP] "GET /api/library?kind=movies HTTP/1.1" 200 -
+[11:16:51] [HLS TS İNDİRİLİYOR] BEIN SPORTS 1 UHD
+[11:16:56] [TS HAZIR] seg_00000002.ts 6.34 MB
+[11:16:58] [HLS TS İNDİRİLİYOR] BEIN SPORTS 1 UHD
+[11:17:01] [TS HAZIR] seg_00000003.ts 5.07 MB
+[11:17:02] [HTTP] "GET /api/library?kind=live HTTP/1.1" 200 -
+[11:17:05] [ESKİ TS SEGMENTLERİ TEMİZLENDİ]
+[11:17:05] [SEÇİLDİ] Watchtivo Spor
+[11:17:05] [YAYIN TÜRÜ] TS
+[11:17:05] [HTTP] "POST /select HTTP/1.1" 200 -
+[11:17:06] [HLS DURDU] BEIN SPORTS 1 UHD
+[11:18:24] [HTTP] "GET /api/library?kind=live HTTP/1.1" 200 -
+[11:18:30] [ESKİ TS SEGMENTLERİ TEMİZLENDİ]
+[11:18:30] [SEÇİLDİ] FILM 7/24 EFSANE 1
+[11:18:30] [YAYIN TÜRÜ] TS
+[11:18:30] [HTTP] "POST /select HTTP/1.1" 200 -
+[11:18:35] [ESKİ TS SEGMENTLERİ TEMİZLENDİ]
+[11:18:35] [SEÇİLDİ] Şaban TV
+[11:18:35] [YAYIN TÜRÜ] HLS
+[11:18:35] [HLS BAŞLADI] Şaban TV
+[11:18:35] [HTTP] "POST /select HTTP/1.1" 200 -
+[11:18:36] [HTTP] "GET /status HTTP/1.1" 200 -
+[11:18:36] [HLS TS İNDİRİLİYOR] Şaban TV
+[11:18:36] [HTTP] "GET /status HTTP/1.1" 200 -
+[11:18:37] [TS HAZIR] seg_00000001.ts 0.99 MB
+[11:18:37] [HTTP] "GET /status HTTP/1.1" 200 -
+[11:18:37] [HTTP] "GET /live.m3u8 HTTP/1.1" 200 -
+[11:18:37] [HTTP] "GET /live.m3u8 HTTP/1.1" 200 -
+[11:18:37] [HTTP] "GET /segments/seg_00000001.ts HTTP/1.1" 200 -
+[11:18:38] [ESKİ TS SEGMENTLERİ TEMİZLENDİ]
+[11:18:38] [SEÇİLDİ] FILM 7/24 EFSANE 3
+[11:18:38] [YAYIN TÜRÜ] TS
+[11:18:38] [HTTP] "POST /select HTTP/1.1" 200 -
+[11:18:39] [HLS DURDU] Şaban TV
+[11:18:39] [ESKİ TS SEGMENTLERİ TEMİZLENDİ]
+[11:18:39] [SEÇİLDİ] FILIM 24/7 KEMAL SUNAL 2
+[11:18:39] [YAYIN TÜRÜ] TS
+[11:18:39] [HTTP] "POST /select HTTP/1.1" 200 -
+[11:18:41] [ESKİ TS SEGMENTLERİ TEMİZLENDİ]
+[11:18:41] [SEÇİLDİ] FILIM 7/24 JAMES BOND
+[11:18:41] [YAYIN TÜRÜ] TS
+[11:18:41] [HTTP] "POST /select HTTP/1.1" 200 -
+[11:18:42] [ESKİ TS SEGMENTLERİ TEMİZLENDİ]
+[11:18:42] [SEÇİLDİ] FILIM 7/24 JACKIE CHAN
+[11:18:42] [YAYIN TÜRÜ] TS
+[11:18:42] [HTTP] "POST /select HTTP/1.1" 200 -
+[11:18:43] [ESKİ TS SEGMENTLERİ TEMİZLENDİ]
+[11:18:43] [SEÇİLDİ] FILIM 7/24 TOM CRUISE
+[11:18:43] [YAYIN TÜRÜ] TS
+[11:18:43] [HTTP] "POST /select HTTP/1.1" 200 -
+[11:18:44] [ESKİ TS SEGMENTLERİ TEMİZLENDİ]
+[11:18:44] [SEÇİLDİ] DIZI 24/7 TESKILAT SEZON 2
+[11:18:44] [YAYIN TÜRÜ] TS
+[11:18:44] [HTTP] "POST /select HTTP/1.1" 200 -
+[11:19:03] [HTTP] "GET /api/library?kind=series HTTP/1.1" 200 -
+[11:19:17] [HTTP] "GET /api/library?kind=live HTTP/1.1" 200 -
+[11:19:18] [ESKİ TS SEGMENTLERİ TEMİZLENDİ]
+[11:19:18] [SEÇİLDİ] BeIN Sports 1 HD |
+[11:19:18] [YAYIN TÜRÜ] HLS
+[11:19:18] [HLS BAŞLADI] BeIN Sports 1 HD |
+[11:19:18] [HTTP] "POST /select HTTP/1.1" 200 -
+[11:19:18] [HTTP] "GET /status HTTP/1.1" 200 -
+[11:19:19] [HLS TS İNDİRİLİYOR] BeIN Sports 1 HD |
+[11:19:19] [HTTP] "GET /status HTTP/1.1" 200 -
+[11:19:19] [HTTP] "GET /status HTTP/1.1" 200 -
+[11:19:20] [TS HAZIR] seg_00000001.ts 1.42 MB
+[11:19:20] [HTTP] "GET /status HTTP/1.1" 200 -
+[11:19:20] [HTTP] "GET /live.m3u8 HTTP/1.1" 200 -
+[11:19:20] [HTTP] "GET /segments/seg_00000001.ts HTTP/1.1" 200 -
+[11:19:20] [HTTP] "GET /live.m3u8 HTTP/1.1" 200 -
+[11:19:21] [HLS TS İNDİRİLİYOR] BeIN Sports 1 HD |
+[11:19:21] [ESKİ TS SEGMENTLERİ TEMİZLENDİ]
+[11:19:21] [SEÇİLDİ] BEIN SPORTS 1 UHD
+[11:19:21] [YAYIN TÜRÜ] HLS
+[11:19:21] [HLS BAŞLADI] BEIN SPORTS 1 UHD
+[11:19:21] [HTTP] "POST /select HTTP/1.1" 200 -
+[11:19:21] [HTTP] "GET /status HTTP/1.1" 200 -
+[11:19:22] [HTTP] "GET /status HTTP/1.1" 200 -
+[11:19:22] [HLS DURDU] BeIN Sports 1 HD |
+[11:19:22] [HTTP] "GET /status HTTP/1.1" 200 -
+[11:19:23] [HLS TS İNDİRİLİYOR] BEIN SPORTS 1 UHD
+[11:19:23] [HTTP] "GET /status HTTP/1.1" 200 -
+[11:19:23] [HTTP] "GET /status HTTP/1.1" 200 -
+[11:19:24] [HTTP] "GET /status HTTP/1.1" 200 -
+[11:19:24] [HTTP] "GET /status HTTP/1.1" 200 -
+[11:19:25] [HTTP] "GET /status HTTP/1.1" 200 -
+[11:19:25] [TS HAZIR] seg_00000001.ts 5.07 MB
+[11:19:25] [HTTP] "GET /status HTTP/1.1" 200 -
+[11:19:25] [HTTP] "GET /live.m3u8 HTTP/1.1" 200 -
+[11:19:25] [HTTP] "GET /live.m3u8 HTTP/1.1" 200 -
+[11:19:25] [HTTP] "GET /segments/seg_00000001.ts HTTP/1.1" 200 -
+[11:19:29] [HTTP] "GET /live.m3u8 HTTP/1.1" 200 -
+[11:19:31] [HLS TS İNDİRİLİYOR] BEIN SPORTS 1 UHD
+[11:19:33] [HTTP] "GET /live.m3u8 HTTP/1.1" 200 -
+[11:19:36] [TS HAZIR] seg_00000002.ts 6.34 MB
+[11:19:37] [HTTP] "GET /live.m3u8 HTTP/1.1" 200 -
+[11:19:37] [HTTP] "GET /segments/seg_00000002.ts HTTP/1.1" 200 -
+[11:19:38] [HLS TS İNDİRİLİYOR] BEIN SPORTS 1 UHD
+[11:19:42] [TS HAZIR] seg_00000003.ts 5.14 MB
+[11:19:47] [HTTP] "GET /live.m3u8 HTTP/1.1" 200 -
+[11:19:47] [HTTP] "GET /segments/seg_00000003.ts HTTP/1.1" 200 -
+[11:19:50] [HLS TS İNDİRİLİYOR] BEIN SPORTS 1 UHD
+[11:19:53] [TS HAZIR] seg_00000004.ts 6.35 MB
+[11:19:55] [HTTP] "GET /live.m3u8 HTTP/1.1" 200 -
+[11:19:55] [HTTP] "GET /segments/seg_00000004.ts HTTP/1.1" 200 -
+[11:19:59] [ESKİ TS SEGMENTLERİ TEMİZLENDİ]
+[11:19:59] [SEÇİLDİ] ATV FHD
+[11:19:59] [YAYIN TÜRÜ] HLS
+[11:19:59] [HLS BAŞLADI] ATV FHD
+[11:19:59] [HTTP] "POST /select HTTP/1.1" 200 -
+[11:19:59] [HTTP] "GET /status HTTP/1.1" 200 -
+[11:20:00] [HLS TS İNDİRİLİYOR] ATV FHD
+[11:20:00] [HTTP] "GET /status HTTP/1.1" 200 -
+[11:20:00] [HLS DURDU] BEIN SPORTS 1 UHD
+[11:20:01] [HTTP] "GET /status HTTP/1.1" 200 -
+[11:20:01] [HTTP] "GET /status HTTP/1.1" 200 -
+[11:20:02] [HTTP] "GET /status HTTP/1.1" 200 -
+[11:20:02] [TS HAZIR] seg_00000001.ts 8.11 MB
+[11:20:02] [HTTP] "GET /status HTTP/1.1" 200 -
+[11:20:02] [HTTP] "GET /live.m3u8 HTTP/1.1" 200 -
+[11:20:02] [HTTP] "GET /live.m3u8 HTTP/1.1" 200 -
+[11:20:02] [HTTP] "GET /segments/seg_00000001.ts HTTP/1.1" 200 -
+[11:20:03] [HLS TS İNDİRİLİYOR] ATV FHD
+[11:20:06] [TS HAZIR] seg_00000002.ts 8.87 MB
+[11:20:07] [ESKİ TS SEGMENTLERİ TEMİZLENDİ]
+[11:20:07] [SEÇİLDİ] A2 UHD
+[11:20:07] [YAYIN TÜRÜ] HLS
+[11:20:07] [HLS BAŞLADI] A2 UHD
+[11:20:07] [HTTP] "POST /select HTTP/1.1" 200 -
+[11:20:07] [HLS TS İNDİRİLİYOR] A2 UHD
+[11:20:07] [HTTP] "GET /status HTTP/1.1" 200 -
+[11:20:08] [TS HAZIR] seg_00000001.ts 0.48 MB
+[11:20:08] [HTTP] "GET /status HTTP/1.1" 200 -
+[11:20:08] [HTTP] "GET /live.m3u8 HTTP/1.1" 200 -
+[11:20:08] [HTTP] "GET /segments/seg_00000001.ts HTTP/1.1" 200 -
+[11:20:08] [HTTP] "GET /live.m3u8 HTTP/1.1" 200 -
+[11:20:08] [HLS DURDU] ATV FHD
+[11:20:09] [HTTP] "GET /live.m3u8 HTTP/1.1" 200 -
+[11:20:10] [HTTP] "GET /live.m3u8 HTTP/1.1" 200 -
+[11:20:10] [HLS TS İNDİRİLİYOR] A2 UHD
+[11:20:11] [TS HAZIR] seg_00000002.ts 0.47 MB
+[11:20:11] [HTTP] "GET /live.m3u8 HTTP/1.1" 200 -
+[11:20:11] [HTTP] "GET /segments/seg_00000002.ts HTTP/1.1" 200 -
+[11:20:12] [HLS TS İNDİRİLİYOR] A2 UHD
+[11:20:12] [TS HAZIR] seg_00000003.ts 0.48 MB
+[11:20:13] [HTTP] "GET /live.m3u8 HTTP/1.1" 200 -
+[11:20:13] [HTTP] "GET /segments/seg_00000003.ts HTTP/1.1" 200 -
+[11:20:15] [HTTP] "GET /live.m3u8 HTTP/1.1" 200 -
+[11:20:15] [HLS TS İNDİRİLİYOR] A2 UHD
+[11:20:15] [TS HAZIR] seg_00000004.ts 0.49 MB
+[11:20:16] [HTTP] "GET /live.m3u8 HTTP/1.1" 200 -
+[11:20:16] [HTTP] "GET /segments/seg_00000004.ts HTTP/1.1" 200 -
+[11:20:18] [HTTP] "GET /live.m3u8 HTTP/1.1" 200 -
+[11:20:18] [HLS TS İNDİRİLİYOR] A2 UHD
+[11:20:18] [TS HAZIR] seg_00000005.ts 0.48 MB
+[11:20:19] [HTTP] "GET /live.m3u8 HTTP/1.1" 200 -
+[11:20:19] [HTTP] "GET /segments/seg_00000005.ts HTTP/1.1" 200 -
+[11:20:20] [HLS TS İNDİRİLİYOR] A2 UHD
+[11:20:20] [TS HAZIR] seg_00000006.ts 0.52 MB
+[11:20:20] [HTTP] "GET /live.m3u8 HTTP/1.1" 200 -
+[11:20:21] [HTTP] "GET /segments/seg_00000006.ts HTTP/1.1" 200 -
+[11:20:21] [HLS TS İNDİRİLİYOR] A2 UHD
+[11:20:22] [TS HAZIR] seg_00000007.ts 0.44 MB
+[11:20:22] [HTTP] "GET /live.m3u8 HTTP/1.1" 200 -
+[11:20:22] [HTTP] "GET /segments/seg_00000007.ts HTTP/1.1" 200 -
+[11:20:23] [HLS TS İNDİRİLİYOR] A2 UHD
+[11:20:23] [TS HAZIR] seg_00000008.ts 0.47 MB
+[11:20:24] [HTTP] "GET /live.m3u8 HTTP/1.1" 200 -
+[11:20:24] [HTTP] "GET /segments/seg_00000008.ts HTTP/1.1" 200 -
+[11:20:26] [HLS TS İNDİRİLİYOR] A2 UHD
+[11:20:26] [HTTP] "GET /live.m3u8 HTTP/1.1" 200 -
+[11:20:26] [TS HAZIR] seg_00000009.ts 0.48 MB
+[11:20:27] [HTTP] "GET /live.m3u8 HTTP/1.1" 200 -
+[11:20:27] [HTTP] "GET /segments/seg_00000009.ts HTTP/1.1" 200 -
+[11:20:28] [HLS TS İNDİRİLİYOR] A2 UHD
+[11:20:28] [TS HAZIR] seg_00000010.ts 0.46 MB
+[11:20:29] [HTTP] "GET /live.m3u8 HTTP/1.1" 200 -
+[11:20:29] [HTTP] "GET /segments/seg_00000010.ts HTTP/1.1" 200 -
+[11:20:29] [HLS TS İNDİRİLİYOR] A2 UHD
+[11:20:30] [TS HAZIR] seg_00000011.ts 0.50 MB
+[11:20:31] [HLS TS İNDİRİLİYOR] A2 UHD
+[11:20:31] [HTTP] "GET /live.m3u8 HTTP/1.1" 200 -
+[11:20:31] [HTTP] "GET /segments/seg_00000011.ts HTTP/1.1" 200 -
+[11:20:31] [TS HAZIR] seg_00000012.ts 0.45 MB
+[11:20:33] [HLS TS İNDİRİLİYOR] A2 UHD
+[11:20:33] [HTTP] "GET /live.m3u8 HTTP/1.1" 200 -
+[11:20:33] [HTTP] "GET /segments/seg_00000012.ts HTTP/1.1" 200 -
+[11:20:33] [TS HAZIR] seg_00000013.ts 0.49 MB
+[11:20:34] [HLS TS İNDİRİLİYOR] A2 UHD
+[11:20:35] [TS HAZIR] seg_00000014.ts 0.43 MB
+[11:20:35] [HTTP] "GET /live.m3u8 HTTP/1.1" 200 -
+[11:20:35] [HTTP] "GET /segments/seg_00000013.ts HTTP/1.1" 200 -
+[11:20:35] [HTTP] "GET /segments/seg_00000014.ts HTTP/1.1" 200 -
+[11:20:36] [HLS TS İNDİRİLİYOR] A2 UHD
+[11:20:37] [TS HAZIR] seg_00000015.ts 0.47 MB
+[11:20:37] [HTTP] "GET /live.m3u8 HTTP/1.1" 200 -
+[11:20:37] [HTTP] "GET /segments/seg_00000015.ts HTTP/1.1" 200 -
+[11:20:38] [HLS TS İNDİRİLİYOR] A2 UHD
+[11:20:38] [TS HAZIR] seg_00000016.ts 0.44 MB
+[11:20:39] [HTTP] "GET /live.m3u8 HTTP/1.1" 200 -
+[11:20:39] [HTTP] "GET /segments/seg_00000016.ts HTTP/1.1" 200 -
+[11:20:40] [HLS TS İNDİRİLİYOR] A2 UHD
+[11:20:40] [TS HAZIR] seg_00000017.ts 0.47 MB
+[11:20:41] [HTTP] "GET /live.m3u8 HTTP/1.1" 200 -
+[11:20:41] [HTTP] "GET /segments/seg_00000017.ts HTTP/1.1" 200 -
+[11:20:41] [HLS TS İNDİRİLİYOR] A2 UHD
+[11:20:42] [TS HAZIR] seg_00000018.ts 0.47 MB
+[11:20:43] [HTTP] "GET /live.m3u8 HTTP/1.1" 200 -
+[11:20:43] [HTTP] "GET /segments/seg_00000018.ts HTTP/1.1" 200 -
+[11:20:43] [HLS TS İNDİRİLİYOR] A2 UHD
+[11:20:44] [TS HAZIR] seg_00000019.ts 0.50 MB
+[11:20:45] [HTTP] "GET /live.m3u8 HTTP/1.1" 200 -
+[11:20:45] [HTTP] "GET /segments/seg_00000019.ts HTTP/1.1" 200 -
+[11:20:46] [HTTP] "GET /live.m3u8 HTTP/1.1" 200 -
+[11:20:47] [HLS TS İNDİRİLİYOR] A2 UHD
+[11:20:47] [HTTP] "GET /live.m3u8 HTTP/1.1" 200 -
+[11:20:47] [TS HAZIR] seg_00000020.ts 0.44 MB
+[11:20:48] [HTTP] "GET /live.m3u8 HTTP/1.1" 200 -
+[11:20:48] [HTTP] "GET /segments/seg_00000020.ts HTTP/1.1" 200 -
+[11:20:49] [HLS TS İNDİRİLİYOR] A2 UHD
+[11:20:49] [TS HAZIR] seg_00000021.ts 0.45 MB
+[11:20:50] [HTTP] "GET /live.m3u8 HTTP/1.1" 200 -
+[11:20:50] [HLS TS İNDİRİLİYOR] A2 UHD
+[11:20:50] [HTTP] "GET /segments/seg_00000021.ts HTTP/1.1" 200 -
+[11:20:51] [TS HAZIR] seg_00000022.ts 0.55 MB
+[11:20:52] [HLS TS İNDİRİLİYOR] A2 UHD
+[11:20:52] [HTTP] "GET /live.m3u8 HTTP/1.1" 200 -
+[11:20:52] [HTTP] "GET /segments/seg_00000022.ts HTTP/1.1" 200 -
+[11:20:53] [TS HAZIR] seg_00000023.ts 0.50 MB
+[11:20:54] [HLS TS İNDİRİLİYOR] A2 UHD
+[11:20:54] [HTTP] "GET /live.m3u8 HTTP/1.1" 200 -
+[11:20:54] [HTTP] "GET /segments/seg_00000023.ts HTTP/1.1" 200 -
+[11:20:54] [TS HAZIR] seg_00000024.ts 0.44 MB
+[11:20:56] [HLS TS İNDİRİLİYOR] A2 UHD
+[11:20:56] [HTTP] "GET /live.m3u8 HTTP/1.1" 200 -
+[11:20:56] [HTTP] "GET /segments/seg_00000024.ts HTTP/1.1" 200 -
+[11:20:56] [TS HAZIR] seg_00000025.ts 0.52 MB
+[11:20:58] [HLS TS İNDİRİLİYOR] A2 UHD
+[11:20:58] [TS HAZIR] seg_00000026.ts 0.46 MB
+[11:20:58] [HTTP] "GET /live.m3u8 HTTP/1.1" 200 -
+[11:20:58] [HTTP] "GET /segments/seg_00000025.ts HTTP/1.1" 200 -
+[11:20:58] [HTTP] "GET /segments/seg_00000026.ts HTTP/1.1" 200 -
+[11:20:59] [HLS TS İNDİRİLİYOR] A2 UHD
+[11:21:00] [TS HAZIR] seg_00000027.ts 0.42 MB
+[11:21:00] [HTTP] "GET /live.m3u8 HTTP/1.1" 200 -
+[11:21:00] [HTTP] "GET /segments/seg_00000027.ts HTTP/1.1" 200 -
+[11:21:01] [HLS TS İNDİRİLİYOR] A2 UHD
+[11:21:01] [TS HAZIR] seg_00000028.ts 0.44 MB
+[11:21:02] [HTTP] "GET /live.m3u8 HTTP/1.1" 200 -
+[11:21:02] [HTTP] "GET /segments/seg_00000028.ts HTTP/1.1" 200 -
+[11:21:04] [HTTP] "GET /live.m3u8 HTTP/1.1" 200 -
+[11:21:04] [HLS TS İNDİRİLİYOR] A2 UHD
+[11:21:04] [TS HAZIR] seg_00000029.ts 0.46 MB
+[11:21:05] [HTTP] "GET /live.m3u8 HTTP/1.1" 200 -
+[11:21:05] [HTTP] "GET /segments/seg_00000029.ts HTTP/1.1" 200 -
+[11:21:06] [HLS TS İNDİRİLİYOR] A2 UHD
+[11:21:06] [TS HAZIR] seg_00000030.ts 0.53 MB
+[11:21:07] [HTTP] "GET /live.m3u8 HTTP/1.1" 200 -
+[11:21:07] [HTTP] "GET /segments/seg_00000030.ts HTTP/1.1" 200 -
+[11:21:07] [HLS TS İNDİRİLİYOR] A2 UHD
+[11:21:08] [TS HAZIR] seg_00000031.ts 0.43 MB
+[11:21:09] [HTTP] "GET /live.m3u8 HTTP/1.1" 200 -
+[11:21:09] [HTTP] "GET /segments/seg_00000031.ts HTTP/1.1" 200 -
+[11:21:09] [HLS TS İNDİRİLİYOR] A2 UHD
+[11:21:10] [TS HAZIR] seg_00000032.ts 0.49 MB
+[11:21:11] [HTTP] "GET /live.m3u8 HTTP/1.1" 200 -
+[11:21:11] [HTTP] "GET /segments/seg_00000032.ts HTTP/1.1" 200 -
+[11:21:12] [HLS TS İNDİRİLİYOR] A2 UHD
+[11:21:13] [HTTP] "GET /live.m3u8 HTTP/1.1" 200 -
+[11:21:13] [TS HAZIR] seg_00000033.ts 0.49 MB
+[11:21:14] [HTTP] "GET /live.m3u8 HTTP/1.1" 200 -
+[11:21:14] [HTTP] "GET /segments/seg_00000033.ts HTTP/1.1" 200 -
+[11:21:14] [HLS TS İNDİRİLİYOR] A2 UHD
+[11:21:14] [TS HAZIR] seg_00000034.ts 0.43 MB
+[11:21:15] [HTTP] "GET /live.m3u8 HTTP/1.1" 200 -
+[11:21:15] [HTTP] "GET /segments/seg_00000034.ts HTTP/1.1" 200 -
+[11:21:16] [HLS TS İNDİRİLİYOR] A2 UHD
+[11:21:16] [TS HAZIR] seg_00000035.ts 0.47 MB
+[11:21:17] [HLS TS İNDİRİLİYOR] A2 UHD
+[11:21:17] [HTTP] "GET /live.m3u8 HTTP/1.1" 200 -
+[11:21:17] [HTTP] "GET /segments/seg_00000035.ts HTTP/1.1" 200 -
+[11:21:18] [TS HAZIR] seg_00000036.ts 0.45 MB
+[11:21:19] [HLS TS İNDİRİLİYOR] A2 UHD
+[11:21:19] [HTTP] "GET /live.m3u8 HTTP/1.1" 200 -
+[11:21:19] [HTTP] "GET /segments/seg_00000036.ts HTTP/1.1" 200 -
+[11:21:19] [TS HAZIR] seg_00000037.ts 0.47 MB
+[11:21:21] [HLS TS İNDİRİLİYOR] A2 UHD
+[11:21:21] [TS HAZIR] seg_00000038.ts 0.46 MB
+[11:21:21] [HTTP] "GET /live.m3u8 HTTP/1.1" 200 -
+[11:21:21] [HTTP] "GET /segments/seg_00000037.ts HTTP/1.1" 200 -
+[11:21:21] [HTTP] "GET /segments/seg_00000038.ts HTTP/1.1" 200 -
+[11:21:22] [HLS TS İNDİRİLİYOR] A2 UHD
+[11:21:23] [TS HAZIR] seg_00000039.ts 0.48 MB
+[11:21:23] [HTTP] "GET /live.m3u8 HTTP/1.1" 200 -
+[11:21:23] [HTTP] "GET /segments/seg_00000039.ts HTTP/1.1" 200 -
+[11:21:24] [HLS TS İNDİRİLİYOR] A2 UHD
+[11:21:24] [TS HAZIR] seg_00000040.ts 0.51 MB
+[11:21:25] [HTTP] "GET /live.m3u8 HTTP/1.1" 200 -
+[11:21:25] [HTTP] "GET /segments/seg_00000040.ts HTTP/1.1" 200 -
+[11:21:26] [HLS TS İNDİRİLİYOR] A2 UHD
+[11:21:26] [TS HAZIR] seg_00000041.ts 0.44 MB
+[11:21:27] [HTTP] "GET /live.m3u8 HTTP/1.1" 200 -
+[11:21:27] [HTTP] "GET /segments/seg_00000041.ts HTTP/1.1" 200 -
+[11:21:28] [HLS TS İNDİRİLİYOR] A2 UHD
+[11:21:28] [TS HAZIR] seg_00000042.ts 0.55 MB
+[11:21:29] [HTTP] "GET /live.m3u8 HTTP/1.1" 200 -
+[11:21:29] [HTTP] "GET /segments/seg_00000042.ts HTTP/1.1" 200 -
+[11:21:29] [HLS TS İNDİRİLİYOR] A2 UHD
+[11:21:30] [TS HAZIR] seg_00000043.ts 0.46 MB
+[11:21:31] [HTTP] "GET /live.m3u8 HTTP/1.1" 200 -
+[11:21:31] [HTTP] "GET /segments/seg_00000043.ts HTTP/1.1" 200 -
+[11:21:31] [HLS TS İNDİRİLİYOR] A2 UHD
+[11:21:31] [TS HAZIR] seg_00000044.ts 0.52 MB
+[11:21:33] [HTTP] "GET /live.m3u8 HTTP/1.1" 200 -
+[11:21:33] [HTTP] "GET /segments/seg_00000044.ts HTTP/1.1" 200 -
+[11:21:34] [HLS TS İNDİRİLİYOR] A2 UHD
+[11:21:34] [TS HAZIR] seg_00000045.ts 0.46 MB
+[11:21:35] [HTTP] "GET /live.m3u8 HTTP/1.1" 200 -
+[11:21:35] [HTTP] "GET /segments/seg_00000045.ts HTTP/1.1" 200 -
+[11:21:36] [HLS TS İNDİRİLİYOR] A2 UHD
+[11:21:36] [TS HAZIR] seg_00000046.ts 0.50 MB
+[11:21:37] [HTTP] "GET /live.m3u8 HTTP/1.1" 200 -
+[11:21:37] [HTTP] "GET /segments/seg_00000046.ts HTTP/1.1" 200 -
+[11:21:37] [HLS TS İNDİRİLİYOR] A2 UHD
+[11:21:38] [TS HAZIR] seg_00000047.ts 0.44 MB
+[11:21:38] [HTTP] "GET /live.m3u8 HTTP/1.1" 200 -
+[11:21:38] [HTTP] "GET /segments/seg_00000047.ts HTTP/1.1" 200 -
+[11:21:39] [HLS TS İNDİRİLİYOR] A2 UHD
+[11:21:39] [TS HAZIR] seg_00000048.ts 0.44 MB
+[11:21:40] [ESKİ TS SEGMENTLERİ TEMİZLENDİ]
+[11:21:40] [SEÇİLDİ] SHOWMAX HD
+[11:21:40] [YAYIN TÜRÜ] HLS
+[11:21:40] [HLS BAŞLADI] SHOWMAX HD
+[11:21:40] [HTTP] "POST /select HTTP/1.1" 200 -
+[11:21:40] [HTTP] "GET /status HTTP/1.1" 200 -
+[11:21:40] [HLS DURDU] A2 UHD
+[11:21:41] [HLS TS İNDİRİLİYOR] SHOWMAX HD
+[11:21:41] [HTTP] "GET /status HTTP/1.1" 200 -
+[11:21:41] [TS HAZIR] seg_00000001.ts 1.21 MB
+[11:21:41] [HTTP] "GET /status HTTP/1.1" 200 -
+[11:21:41] [HTTP] "GET /live.m3u8 HTTP/1.1" 200 -
+[11:21:42] [HTTP] "GET /segments/seg_00000001.ts HTTP/1.1" 200 -
+[11:21:42] [HTTP] "GET /live.m3u8 HTTP/1.1" 200 -
+[11:21:43] [HLS TS İNDİRİLİYOR] SHOWMAX HD
+[11:21:44] [TS HAZIR] seg_00000002.ts 1.09 MB
+[11:21:47] [HTTP] "GET /live.m3u8 HTTP/1.1" 200 -
+[11:21:47] [HTTP] "GET /segments/seg_00000002.ts HTTP/1.1" 200 -
+[11:21:53] [HLS TS İNDİRİLİYOR] SHOWMAX HD
+[11:21:54] [TS HAZIR] seg_00000003.ts 1.28 MB
+[11:21:57] [HTTP] "GET /live.m3u8 HTTP/1.1" 200 -
+[11:21:57] [HTTP] "GET /segments/seg_00000003.ts HTTP/1.1" 200 -
+[11:21:58] [HTTP] "GET /api/library?kind=movies HTTP/1.1" 200 -
+[11:22:02] [HLS TS İNDİRİLİYOR] SHOWMAX HD
+[11:22:03] [TS HAZIR] seg_00000004.ts 1.10 MB
+[11:22:12] [HLS TS İNDİRİLİYOR] SHOWMAX HD
+[11:22:13] [TS HAZIR] seg_00000005.ts 1.01 MB
+[11:22:24] [HLS TS İNDİRİLİYOR] SHOWMAX HD
+[11:22:25] [TS HAZIR] seg_00000006.ts 0.91 MB
+[11:22:33] [HLS TS İNDİRİLİYOR] SHOWMAX HD
+[11:22:34] [TS HAZIR] seg_00000007.ts 1.17 MB
+[11:22:43] [HLS TS İNDİRİLİYOR] SHOWMAX HD
+[11:22:45] [TS HAZIR] seg_00000008.ts 1.06 MB
+[11:22:53] [HLS TS İNDİRİLİYOR] SHOWMAX HD
+[11:22:54] [TS HAZIR] seg_00000009.ts 1.28 MB
+[11:23:02] [HLS TS İNDİRİLİYOR] SHOWMAX HD
+[11:23:03] [TS HAZIR] seg_00000010.ts 1.07 MB
+[11:23:12] [HLS TS İNDİRİLİYOR] SHOWMAX HD
+[11:23:13] [TS HAZIR] seg_00000011.ts 1.04 MB
+[11:23:22] [HLS TS İNDİRİLİYOR] SHOWMAX HD
+[11:23:24] [TS HAZIR] seg_00000012.ts 0.97 MB
+[11:23:33] [HLS TS İNDİRİLİYOR] SHOWMAX HD
+[11:23:34] [TS HAZIR] seg_00000013.ts 0.88 MB
+[11:23:43] [HLS TS İNDİRİLİYOR] SHOWMAX HD
+[11:23:44] [TS HAZIR] seg_00000014.ts 0.96 MB
+[11:23:52] [HLS TS İNDİRİLİYOR] SHOWMAX HD
+[11:23:54] [TS HAZIR] seg_00000015.ts 0.99 MB
+[11:24:03] [HLS TS İNDİRİLİYOR] SHOWMAX HD
+[11:24:05] [TS HAZIR] seg_00000016.ts 1.16 MB
+[11:24:13] [HLS TS İNDİRİLİYOR] SHOWMAX HD
+[11:24:14] [TS HAZIR] seg_00000017.ts 1.23 MB
+[11:24:22] [HLS TS İNDİRİLİYOR] SHOWMAX HD
+[11:24:24] [TS HAZIR] seg_00000018.ts 1.17 MB
+[11:24:33] [HLS TS İNDİRİLİYOR] SHOWMAX HD
+[11:24:34] [TS HAZIR] seg_00000019.ts 1.26 MB
+[11:24:43] [HLS TS İNDİRİLİYOR] SHOWMAX HD
+[11:24:44] [TS HAZIR] seg_00000020.ts 1.37 MB
+[11:24:52] [HLS TS İNDİRİLİYOR] SHOWMAX HD
+[11:24:54] [TS HAZIR] seg_00000021.ts 1.23 MB
+[11:25:03] [HLS TS İNDİRİLİYOR] SHOWMAX HD
+[11:25:04] [TS HAZIR] seg_00000022.ts 1.19 MB
+[11:25:12] [HLS TS İNDİRİLİYOR] SHOWMAX HD
+[11:25:13] [TS HAZIR] seg_00000023.ts 1.18 MB
+[11:25:22] [HLS TS İNDİRİLİYOR] SHOWMAX HD
+[11:25:24] [TS HAZIR] seg_00000024.ts 1.06 MB
+[11:25:33] [HLS TS İNDİRİLİYOR] SHOWMAX HD
+[11:25:35] [TS HAZIR] seg_00000025.ts 1.10 MB
+[11:25:43] [HLS TS İNDİRİLİYOR] SHOWMAX HD
+[11:25:44] [TS HAZIR] seg_00000026.ts 1.07 MB
+[11:25:53] [HLS TS İNDİRİLİYOR] SHOWMAX HD
+[11:25:56] [TS HAZIR] seg_00000027.ts 1.03 MB
+[11:26:03] [HLS TS İNDİRİLİYOR] SHOWMAX HD
+[11:26:04] [TS HAZIR] seg_00000028.ts 1.12 MB
+[11:26:13] [HLS TS İNDİRİLİYOR] SHOWMAX HD
+[11:26:14] [TS HAZIR] seg_00000029.ts 1.18 MB
+[11:26:22] [LİSTE] live: 812 kayıt
+[11:26:22] [LİSTE] movies: 8627 kayıt
+[11:26:23] [LİSTE] series: 53238 kayıt
+[11:26:23] CANLI TV: 812
+[11:26:23] FİLMLER: 8627
+[11:26:23] DİZİ BÖLÜMLERİ: 53238
+[11:26:23] VLC başlıkları etkin: User-Agent / Origin / Referer / Cookie
+[11:26:23] TS doğrudan aktarım etkin.
+[11:26:23] HLS canlı ve VOD desteği etkin.
+[11:26:23] Adres: http://127.0.0.1:8090
+[11:26:24] [HTTP] "GET /status HTTP/1.1" 200 -
+[11:26:27] [HTTP] "GET / HTTP/1.1" 200 -
+[11:26:27] [HTTP] "GET /api/library?kind=live HTTP/1.1" 200 -
+[11:26:30] [ESKİ TS SEGMENTLERİ TEMİZLENDİ]
+[11:26:30] [SEÇİLDİ] Watchtivo Spor
+[11:26:31] [YAYIN TÜRÜ] TS
+[11:26:31] [HTTP] "POST /select HTTP/1.1" 200 -
+[11:26:31] [HTTP] "GET /stream HTTP/1.1" 200 -
+[11:26:31] [STREAM BAĞLANDI] Watchtivo Spor -> 185.227.34.211:80
+[11:26:48] [TS YENİDEN BAĞLANIYOR] Watchtivo Spor deneme 1
+[11:26:57] [TS YENİDEN BAĞLANIYOR] Watchtivo Spor deneme 2
+[11:27:24] [TS YENİDEN BAĞLANIYOR] Watchtivo Spor deneme 3
+[11:27:36] [TS YENİDEN BAĞLANIYOR] Watchtivo Spor deneme 4
+[11:27:43] [TS YENİDEN BAĞLANIYOR] Watchtivo Spor deneme 5
+[11:27:46] [ESKİ TS SEGMENTLERİ TEMİZLENDİ]
+[11:27:46] [SEÇİLDİ] Watchtivo Spor
+[11:27:46] [YAYIN TÜRÜ] TS
+[11:27:46] [HTTP] "POST /select HTTP/1.1" 200 -
+[11:27:47] [HTTP] "GET /stream HTTP/1.1" 200 -
+[11:27:47] [STREAM BAĞLANDI] Watchtivo Spor -> 185.227.34.211:80
+[11:28:01] [TS YENİDEN BAĞLANIYOR] Watchtivo Spor deneme 1
+[11:28:09] [TS YENİDEN BAĞLANIYOR] Watchtivo Spor deneme 2
+[11:28:15] [TS YENİDEN BAĞLANIYOR] Watchtivo Spor deneme 3
+[11:28:22] [TS YENİDEN BAĞLANIYOR] Watchtivo Spor deneme 4
+[11:28:26] [TS YENİDEN BAĞLANIYOR] Watchtivo Spor deneme 5
+[11:28:33] [TS YENİDEN BAĞLANIYOR] Watchtivo Spor deneme 6
+[11:29:13] [TS YENİDEN BAĞLANIYOR] Watchtivo Spor deneme 7
+[11:29:23] [TS YENİDEN BAĞLANIYOR] Watchtivo Spor deneme 8
+[11:33:15] [LİSTE] live: 812 kayıt
+[11:33:15] [LİSTE] movies: 8627 kayıt
+[11:33:16] [LİSTE] series: 53238 kayıt
+[11:33:16] CANLI TV: 812
+[11:33:16] FİLMLER: 8627
+[11:33:16] DİZİ BÖLÜMLERİ: 53238
+[11:33:16] VLC başlıkları etkin: User-Agent / Origin / Referer / Cookie
+[11:33:16] TS doğrudan aktarım etkin.
+[11:33:16] HLS canlı ve VOD desteği etkin.
+[11:33:16] Adres: http://127.0.0.1:8090
+[11:33:16] [HTTP] "GET /status HTTP/1.1" 200 -
+[11:33:19] [HTTP] "GET / HTTP/1.1" 200 -
+[11:33:20] [HTTP] "GET /api/library?kind=live HTTP/1.1" 200 -
+[11:33:22] [ESKİ TS SEGMENTLERİ TEMİZLENDİ]
+[11:33:22] [SEÇİLDİ] Watchtivo Spor
+[11:33:23] [YAYIN TÜRÜ] TS
+[11:33:23] [HTTP] "POST /select HTTP/1.1" 200 -
+[11:33:24] [HTTP] "GET /stream HTTP/1.1" 200 -
+[11:33:24] [STREAM BAĞLANDI] Watchtivo Spor -> 185.227.34.211:80
+[11:33:59] [TS YENİDEN BAĞLANIYOR] Watchtivo Spor deneme 1
+[11:34:42] [TS YENİDEN BAĞLANIYOR] Watchtivo Spor deneme 2
+[11:35:14] [TS YENİDEN BAĞLANIYOR] Watchtivo Spor deneme 3
+[11:35:25] [TS YENİDEN BAĞLANIYOR] Watchtivo Spor deneme 4
+[11:35:37] [TS YENİDEN BAĞLANIYOR] Watchtivo Spor deneme 5
+[11:35:42] [TS YENİDEN BAĞLANIYOR] Watchtivo Spor deneme 6
+[11:35:54] [TS YENİDEN BAĞLANIYOR] Watchtivo Spor deneme 7
+[11:35:59] [TS YENİDEN BAĞLANIYOR] Watchtivo Spor deneme 8
+[11:39:26] [STREAM İSTEMCİ KAPATTI] Watchtivo Spor
+[11:39:26] [HTTP] "GET /api/library?kind=movies HTTP/1.1" 200 -

@@ -1,0 +1,605 @@
+import os
+import re
+import time
+import math
+import threading
+import urllib.request
+import urllib.parse
+from pathlib import Path
+from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
+
+BASE = Path.home() / "hls-ts-indir"
+RUNS = BASE / "runs"
+LOG = BASE / "kuyruk.log"
+MANIFEST = BASE / "live.m3u8"
+
+BASE.mkdir(parents=True, exist_ok=True)
+RUNS.mkdir(parents=True, exist_ok=True)
+
+SOURCE = (
+    "http://line.watchtivo-8k.com/play/live.php"
+    "?mac=00:1A:79:A8:B7:16&stream=988854&extension=m3u8"
+)
+
+PORT = 8090
+RETRY_SECONDS = 3
+REQUEST_INTERVAL = 1
+MAX_SEGMENTS = 18
+TARGET_SEGMENT_SECONDS = 8
+
+USER_AGENT = "Mozilla/5.0"
+
+lock = threading.RLock()
+stop_event = threading.Event()
+
+run_id = str(int(time.time()))
+run_dir = RUNS / run_id
+run_dir.mkdir(parents=True, exist_ok=True)
+
+segments = []
+seen_segments = set()
+next_sequence = 0
+last_source_sequence = None
+
+
+HTML = r"""<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ISA TV HD</title>
+<style>
+html,body{
+  margin:0;width:100%;height:100%;
+  background:#000;overflow:hidden
+}
+video{
+  width:100%;height:100%;
+  object-fit:contain;background:#000
+}
+#status{
+  position:fixed;top:10px;left:10px;
+  padding:9px 12px;background:#222b;
+  color:white;border-radius:6px;
+  font:14px Arial;z-index:5
+}
+</style>
+</head>
+<body>
+<div id="status">Yayın hazırlanıyor...</div>
+<video id="v" controls autoplay playsinline></video>
+
+<script src="https://cdn.jsdelivr.net/npm/hls.js@latest"></script>
+<script>
+const video = document.getElementById('v');
+const statusBox = document.getElementById('status');
+
+let hls = null;
+let lastFrameTime = Date.now();
+let frameCount = 0;
+let lastReportedFrames = -1;
+let restarting = false;
+
+function status(text){
+  statusBox.textContent = text;
+}
+
+function frameReceived(){
+  lastFrameTime = Date.now();
+  frameCount++;
+  if(video.requestVideoFrameCallback){
+    video.requestVideoFrameCallback(frameReceived);
+  }
+}
+
+if(video.requestVideoFrameCallback){
+  video.requestVideoFrameCallback(frameReceived);
+}
+
+setInterval(()=>{
+  if(video.paused) return;
+
+  const stoppedFor = (Date.now() - lastFrameTime) / 1000;
+
+  if(stoppedFor > 10){
+    status('Görüntü akışı durmuş olabilir');
+  }else if(frameCount !== lastReportedFrames){
+    status('Görüntü akıyor');
+  }
+
+  lastReportedFrames = frameCount;
+},2000);
+
+function start(){
+  if(restarting) return;
+  restarting = true;
+
+  if(hls){
+    hls.destroy();
+    hls = null;
+  }
+
+  if(Hls.isSupported()){
+    hls = new Hls({
+      enableWorker:true,
+      lowLatencyMode:false,
+      liveSyncDurationCount:3,
+      liveMaxLatencyDurationCount:9,
+      maxLiveSyncPlaybackRate:1,
+      maxBufferLength:24,
+      maxMaxBufferLength:36,
+      backBufferLength:12,
+      maxBufferHole:2,
+      highBufferWatchdogPeriod:2,
+      nudgeOffset:0.1,
+      nudgeMaxRetry:8,
+      manifestLoadingMaxRetry:20,
+      levelLoadingMaxRetry:20,
+      fragLoadingMaxRetry:15,
+      manifestLoadingRetryDelay:2000,
+      levelLoadingRetryDelay:2000,
+      fragLoadingRetryDelay:1500
+    });
+
+    hls.loadSource('/live.m3u8');
+    hls.attachMedia(video);
+
+    hls.on(Hls.Events.MANIFEST_PARSED,()=>{
+      status('Yayın hazır');
+      video.play().catch(()=>{
+        status('Oynat düğmesine basın');
+      });
+      restarting = false;
+    });
+
+    hls.on(Hls.Events.ERROR,(event,data)=>{
+      status('HLS: '+data.details);
+
+      if(data.fatal){
+        if(data.type===Hls.ErrorTypes.NETWORK_ERROR){
+          hls.startLoad();
+        }else if(data.type===Hls.ErrorTypes.MEDIA_ERROR){
+          hls.recoverMediaError();
+        }else{
+          restarting = false;
+          setTimeout(start,3000);
+        }
+      }
+    });
+
+  }else if(video.canPlayType('application/vnd.apple.mpegurl')){
+    video.src='/live.m3u8';
+    video.play().catch(()=>status('Oynat düğmesine basın'));
+    restarting = false;
+  }else{
+    status('HLS desteklenmiyor');
+    restarting = false;
+  }
+}
+
+async function waitForManifest(){
+  status('İlk yayın segmenti bekleniyor...');
+
+  while(true){
+    try{
+      const response = await fetch('/live.m3u8?check='+Date.now(), {
+        cache:'no-store'
+      });
+
+      if(response.ok){
+        const playlist = await response.text();
+
+        if(playlist.includes('#EXTINF:') &&
+           /seg_\d+\.ts/.test(playlist)){
+          status('Yayın bulundu, oynatıcı başlatılıyor...');
+          start();
+          return;
+        }
+      }
+    }catch(e){}
+
+    await new Promise(resolve=>setTimeout(resolve,1000));
+  }
+}
+
+waitForManifest();
+</script>
+</body>
+</html>
+"""
+
+(BASE / "index.html").write_text(HTML, encoding="utf-8")
+
+
+class Handler(SimpleHTTPRequestHandler):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, directory=str(BASE), **kwargs)
+
+    def guess_type(self, path):
+        if path.endswith(".m3u8"):
+            return "application/vnd.apple.mpegurl"
+        if path.endswith(".ts"):
+            return "video/mp2t"
+        return super().guess_type(path)
+
+    def end_headers(self):
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header(
+            "Cache-Control",
+            "no-store, no-cache, must-revalidate"
+        )
+        self.send_header("Access-Control-Allow-Headers", "*")
+        super().end_headers()
+
+    def log_message(self, fmt, *args):
+        print("[HTTP]", fmt % args, flush=True)
+
+
+def start_server():
+    server = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
+    server.daemon_threads = True
+    print(f"[SUNUCU] http://127.0.0.1:{PORT}/", flush=True)
+    server.serve_forever()
+
+
+def request_url(url, referer=None, timeout=15):
+    headers = {
+        "User-Agent": USER_AGENT,
+        "Accept": "*/*",
+        "Connection": "close"
+    }
+
+    if referer:
+        headers["Referer"] = referer
+
+    request = urllib.request.Request(url, headers=headers)
+
+    with urllib.request.urlopen(request, timeout=timeout) as response:
+        data = response.read()
+        return response.geturl(), data
+
+
+def fetch_first_url_manifest():
+    """
+    HER SEGMENT İÇİN BU FONKSİYON YENİDEN ÇAĞRILIR.
+
+    İstek doğrudan SOURCE adresine gider.
+    Yönlendirme takip edilir.
+    Dönen ikinci adresin M3U8 içeriği alınır.
+    """
+
+    request = urllib.request.Request(
+        SOURCE,
+        headers={
+            "User-Agent": USER_AGENT,
+            "Accept": "*/*",
+            "Connection": "close"
+        }
+    )
+
+    with urllib.request.urlopen(request, timeout=15) as response:
+        final_url = response.geturl()
+        body = response.read()
+
+    text = body.decode("utf-8", "replace")
+
+    if "#EXTM3U" not in text:
+        raise RuntimeError("İlk URL geçerli M3U8 döndürmedi.")
+
+    print("[İLK URL] Yeni istek gönderildi.", flush=True)
+    print("[İKİNCİ URL]", final_url, flush=True)
+
+    return final_url, text
+
+
+def get_media_playlist(url, text):
+    """
+    İlk URL bir master playlist döndürürse medya playlistine geçer.
+    """
+
+    if "#EXT-X-STREAM-INF" not in text:
+        return url, text
+
+    lines = text.splitlines()
+
+    for index, line in enumerate(lines):
+        if line.startswith("#EXT-X-STREAM-INF"):
+            for candidate in lines[index + 1:]:
+                candidate = candidate.strip()
+
+                if candidate and not candidate.startswith("#"):
+                    variant_url = urllib.parse.urljoin(url, candidate)
+                    media_url, data = request_url(
+                        variant_url,
+                        referer=url
+                    )
+                    media_text = data.decode("utf-8", "replace")
+
+                    if "#EXTM3U" not in media_text:
+                        raise RuntimeError("Alt M3U8 okunamadı.")
+
+                    return media_url, media_text
+
+    raise RuntimeError("Master playlist içinde yayın bulunamadı.")
+
+
+def parse_segments(media_url, text):
+    """
+    M3U8 içindeki segment adreslerini ve sürelerini çıkarır.
+    """
+
+    media_sequence = 0
+
+    for line in text.splitlines():
+        line = line.strip()
+
+        if line.startswith("#EXT-X-MEDIA-SEQUENCE:"):
+            try:
+                media_sequence = int(line.split(":", 1)[1])
+            except ValueError:
+                media_sequence = 0
+            break
+
+    result = []
+    duration = None
+    index = 0
+
+    for line in text.splitlines():
+        line = line.strip()
+
+        if line.startswith("#EXTINF:"):
+            try:
+                duration = float(
+                    line.split(":", 1)[1].split(",", 1)[0]
+                )
+            except ValueError:
+                duration = None
+
+        elif line and not line.startswith("#") and duration is not None:
+            segment_url = urllib.parse.urljoin(media_url, line)
+
+            result.append({
+                "source_sequence": media_sequence + index,
+                "duration": duration,
+                "url": segment_url,
+                "name": Path(
+                    urllib.parse.urlparse(segment_url).path
+                ).name
+            })
+
+            index += 1
+            duration = None
+
+    return result
+
+
+def has_ts_sync(data):
+    if len(data) < 188:
+        return False
+
+    for offset in range(min(188, len(data))):
+        if data[offset] == 0x47:
+            if offset + 188 < len(data):
+                if data[offset + 188] == 0x47:
+                    return True
+            else:
+                return True
+
+    return False
+
+
+def download_one_segment(segment, media_url):
+    """
+    TS isteği ancak ilk URL'den yeni M3U8 alındıktan sonra yapılır.
+    """
+
+    response_url, data = request_url(
+        segment["url"],
+        referer=media_url,
+        timeout=20
+    )
+
+    if not has_ts_sync(data):
+        raise RuntimeError(
+            f"Geçerli TS verisi gelmedi: {segment['name']} "
+            f"({len(data)} bayt)"
+        )
+
+    return data
+
+
+def publish_manifest():
+    with lock:
+        if not segments:
+            return
+
+        max_duration = max(
+            item["duration"] for item in segments
+        )
+
+        target_duration = max(
+            TARGET_SEGMENT_SECONDS,
+            math.ceil(max_duration)
+        )
+
+        first_sequence = segments[0]["sequence"]
+
+        lines = [
+            "#EXTM3U",
+            "#EXT-X-VERSION:3",
+            f"#EXT-X-TARGETDURATION:{target_duration}",
+            f"#EXT-X-MEDIA-SEQUENCE:{first_sequence}"
+        ]
+
+        for item in segments:
+            if item.get("discontinuity"):
+                lines.append("#EXT-X-DISCONTINUITY")
+
+            lines.append(f'#EXTINF:{item["duration"]:.6f},')
+            lines.append(item["uri"])
+
+        temp = BASE / "live.m3u8.tmp"
+        temp.write_text(
+            "\n".join(lines) + "\n",
+            encoding="utf-8"
+        )
+        os.replace(temp, MANIFEST)
+
+
+def cleanup_previous_runs():
+    # Yeni manifest yayımlandıktan sonra önceki çalıştırmaların
+    # artık kullanılmayan TS dosyalarını temizle.
+    for folder in RUNS.iterdir():
+        if not folder.is_dir() or folder == run_dir:
+            continue
+        try:
+            for old_file in folder.glob("*.ts"):
+                try:
+                    old_file.unlink()
+                    print("[TEMİZLİK] Önceki yayın segmenti silindi:", old_file.name, flush=True)
+                except OSError as error:
+                    print("[TEMİZLİK] Silinemedi:", old_file, error, flush=True)
+        except OSError:
+            pass
+
+
+def save_segment(segment, media_url):
+    global next_sequence
+
+    data = download_one_segment(segment, media_url)
+
+    filename = f"seg_{next_sequence:05d}.ts"
+    final_path = run_dir / filename
+    temp_path = run_dir / (filename + ".part")
+
+    with open(temp_path, "wb") as output:
+        output.write(data)
+        output.flush()
+        os.fsync(output.fileno())
+
+    os.replace(temp_path, final_path)
+
+    with lock:
+        item = {
+            "sequence": next_sequence,
+            "duration": segment["duration"],
+            "uri": f"runs/{run_id}/{filename}",
+            "discontinuity": False
+        }
+
+        segments.append(item)
+        next_sequence += 1
+
+        while len(segments) > MAX_SEGMENTS:
+            removed = segments.pop(0)
+            old_file = BASE / removed["uri"]
+            try:
+                if old_file.is_file():
+                    old_file.unlink()
+                    print("[TEMİZLİK] Eski segment silindi:", old_file.name, flush=True)
+            except OSError as error:
+                print("[TEMİZLİK] Segment silinemedi:", error, flush=True)
+
+        publish_manifest()
+        cleanup_previous_runs()
+
+    print(
+        f"[TS] İndirildi: {filename} | "
+        f"{len(data)} bayt | "
+        f"Kaynak süresi: {segment['duration']:.3f} sn",
+        flush=True
+    )
+
+
+def downloader_loop():
+    global last_source_sequence
+
+    print("[HLS] Her segmentten önce ilk URL sorgulanacak.", flush=True)
+    print("[HLS] İstek aralığı: 1 saniye.", flush=True)
+    print("[HLS] Yeniden deneme: 3 saniye.", flush=True)
+    print("[HLS] Segment hedefi: 8 saniye.", flush=True)
+
+    while not stop_event.is_set():
+        try:
+            # Her segment döngüsünde ilk URL'ye yeni istek.
+            first_url, master_text = fetch_first_url_manifest()
+
+            media_url, media_text = get_media_playlist(
+                first_url,
+                master_text
+            )
+
+            available = parse_segments(media_url, media_text)
+
+            if not available:
+                print("[HLS] M3U8 içinde TS segmenti yok.", flush=True)
+                stop_event.wait(REQUEST_INTERVAL)
+                continue
+
+            selected = None
+
+            for item in available:
+                key = (
+                    item["source_sequence"],
+                    item["name"]
+                )
+
+                if key not in seen_segments:
+                    selected = item
+                    break
+
+            if selected is None:
+                print(
+                    "[HLS] Yeni segment bekleniyor; ilk URL tekrar sorgulanacak.",
+                    flush=True
+                )
+                stop_event.wait(REQUEST_INTERVAL)
+                continue
+
+            key = (
+                selected["source_sequence"],
+                selected["name"]
+            )
+
+            # Bu segment için ilk URL'den alınan M3U8 adresi kullanılır.
+            save_segment(selected, media_url)
+            seen_segments.add(key)
+            last_source_sequence = selected["source_sequence"]
+
+            # Sonraki segmentte döngü baştan başlar:
+            # SOURCE -> yönlendirme -> M3U8 -> TS.
+            continue
+
+        except KeyboardInterrupt:
+            stop_event.set()
+            break
+
+        except Exception as error:
+            print("[HATA]", error, flush=True)
+            print(
+                f"[HLS] {RETRY_SECONDS} saniye sonra ilk URL tekrar sorgulanacak.",
+                flush=True
+            )
+            stop_event.wait(RETRY_SECONDS)
+
+
+def main():
+    threading.Thread(
+        target=start_server,
+        daemon=True
+    ).start()
+
+    print("[HLS] Doğrudan TS indirme sistemi başlatıldı.", flush=True)
+    print("[HLS] Her TS öncesinde ilk URL çağrılır.", flush=True)
+    print(f"[SUNUCU] http://127.0.0.1:{PORT}/", flush=True)
+
+    try:
+        downloader_loop()
+    except KeyboardInterrupt:
+        print("\n[HLS] Durduruldu.", flush=True)
+    finally:
+        stop_event.set()
+
+
+if __name__ == "__main__":
+    main()

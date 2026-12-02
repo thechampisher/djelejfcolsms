@@ -1,0 +1,31 @@
+Chrome teşhis: http://127.0.0.1:8092/
+[8092] "GET / HTTP/1.1" 200 -
+[8092] "GET / HTTP/1.1" 200 -
+[8092] "POST /start HTTP/1.1" 202 -
+[8092] "GET /status?_=1796196356034 HTTP/1.1" 200 -
+[8092] [8092]"GET /favicon.ico HTTP/1.1" 404 - 
+"GET /live.m3u8 HTTP/1.1" 200 -
+[8092] "GET /segments/seg_00000001.ts HTTP/1.1" 200 -
+PROXY HATA: ConnectionResetError(104, 'Connection reset by peer')
+[8092] code 502, message [Errno 104] Connection reset by peer
+[8092] "GET /segments/seg_00000001.ts HTTP/1.1" 502 -
+[8092] "GET /segments/seg_00000084.ts HTTP/1.1" 200 -
+[8092] "GET /segments/seg_00000085.ts HTTP/1.1" 200 -
+[8092] "GET /segments/seg_00000086.ts HTTP/1.1" 200 -
+[8092] "GET /live.m3u8 HTTP/1.1" 200 -
+[8092] "GET /segments/seg_00000087.ts HTTP/1.1" 200 -
+[8092] "GET /live.m3u8 HTTP/1.1" 200 -
+[8092] "GET /segments/seg_00000088.ts HTTP/1.1" 200 -
+[8092] "GET /live.m3u8 HTTP/1.1" 200 -
+[8092] "GET /segments/seg_00000089.ts HTTP/1.1" 200 -
+[8092] "GET /live.m3u8 HTTP/1.1" 200 -
+[8092] "GET /segments/seg_00000090.ts HTTP/1.1" 200 -
+[8092] "GET /live.m3u8 HTTP/1.1" 200 -
+[8092] "GET /segments/seg_00000091.ts HTTP/1.1" 200 -
+[8092] "GET /live.m3u8 HTTP/1.1" 200 -
+[8092] "GET /segments/seg_00000092.ts HTTP/1.1" 200 -
+[8092] "GET /segments/seg_00000093.ts HTTP/1.1" 200 -
+[8092] "GET /live.m3u8 HTTP/1.1" 200 -
+[8092] "GET /segments/seg_00000094.ts HTTP/1.1" 200 -
+[8092] "GET /live.m3u8 HTTP/1.1" 200 -
+[8092] "GET /segments/seg_00000095.ts HTTP/1.1" 200 -

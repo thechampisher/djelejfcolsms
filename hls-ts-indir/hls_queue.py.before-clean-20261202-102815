@@ -1,0 +1,832 @@
+#!/usr/bin/env python3
+import os
+import re
+import json
+import time
+import math
+import shutil
+import threading
+import urllib.request
+from collections import deque
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import urljoin, unquote
+
+BASE = os.path.dirname(os.path.abspath(__file__))
+RUNS = os.path.join(BASE, "runs")
+SEG_DIR = os.path.join(RUNS, "live")
+MANIFEST = os.path.join(BASE, "live.m3u8")
+
+SOURCE_URL = 'http://92.5.166.217/atv'
+
+HOST = "0.0.0.0"
+PORT = 8090
+
+REQUEST_INTERVAL = 1
+
+# Oynatma konumunun gerisinde tutulacak segment sayısı.
+KEEP_BEHIND = 3
+
+# İlk TS iner inmez yayınlanır.
+FIRST_SEGMENT_WAIT = 0
+
+USER_AGENT = 'Mozilla/5.0'
+
+started = threading.Event()
+state_lock = threading.RLock()
+poll_lock = threading.Lock()
+
+segments = deque()
+
+last_source_sequence = None
+local_sequence = 0
+played_sequence = 0
+
+ready = False
+downloader_running = False
+last_error = ""
+
+
+def log(message):
+    print(time.strftime("[%H:%M:%S]"), message, flush=True)
+
+
+def clear_history():
+    global last_source_sequence, local_sequence
+    global played_sequence, ready, last_error
+
+    with state_lock:
+        shutil.rmtree(RUNS, ignore_errors=True)
+        os.makedirs(SEG_DIR, exist_ok=True)
+
+        for path in (MANIFEST, MANIFEST + ".tmp"):
+            try:
+                os.remove(path)
+            except FileNotFoundError:
+                pass
+
+        segments.clear()
+        last_source_sequence = None
+        local_sequence = 0
+        played_sequence = 0
+        ready = False
+        last_error = ""
+
+
+def request_url(url, referer=None, timeout=15):
+    headers = {
+        "User-Agent": USER_AGENT,
+        "Accept": "*/*",
+        "Connection": "close",
+    }
+
+    if referer:
+        headers["Referer"] = referer
+
+    request = urllib.request.Request(url, headers=headers)
+
+    with urllib.request.urlopen(request, timeout=timeout) as response:
+        data = response.read()
+        final_url = response.geturl()
+        content_type = response.headers.get("Content-Type", "")
+
+    return data, final_url, content_type
+
+
+def parse_media_playlist(text, playlist_url):
+    media_sequence = 0
+
+    match = re.search(
+        r"#EXT-X-MEDIA-SEQUENCE\s*:\s*(\d+)",
+        text
+    )
+
+    if match:
+        media_sequence = int(match.group(1))
+
+    sequence = media_sequence
+    duration = None
+    result = []
+
+    for raw_line in text.splitlines():
+        line = raw_line.strip()
+
+        if not line:
+            continue
+
+        if line.startswith("#EXTINF:"):
+            try:
+                duration = float(
+                    line.split(":", 1)[1].split(",", 1)[0]
+                )
+            except Exception:
+                duration = 10.0
+            continue
+
+        if line.startswith("#"):
+            continue
+
+        if duration is not None:
+            result.append({
+                "sequence": sequence,
+                "duration": max(0.1, duration),
+                "url": urljoin(playlist_url, line),
+            })
+
+            sequence += 1
+            duration = None
+
+    return result
+
+
+def get_media_playlist():
+    # Her kontrol döngüsünde önce ana kaynak adresine gidilir.
+    data, final_url, _ = request_url(SOURCE_URL)
+    text = data.decode("utf-8", errors="replace")
+
+    # Kaynak master playlist döndürürse medya listesini al.
+    if "#EXT-X-STREAM-INF" in text:
+        variants = []
+        lines = text.splitlines()
+
+        for index, line in enumerate(lines):
+            if line.strip().startswith("#EXT-X-STREAM-INF"):
+                bandwidth = 0
+                match = re.search(r"BANDWIDTH=(\d+)", line)
+
+                if match:
+                    bandwidth = int(match.group(1))
+
+                for next_line in lines[index + 1:]:
+                    next_line = next_line.strip()
+
+                    if next_line and not next_line.startswith("#"):
+                        variants.append((
+                            bandwidth,
+                            urljoin(final_url, next_line)
+                        ))
+                        break
+
+        if not variants:
+            raise RuntimeError(
+                "Master playlist içinde medya adresi bulunamadı"
+            )
+
+        media_url = max(
+            variants,
+            key=lambda item: item[0]
+        )[1]
+
+        data, final_url, _ = request_url(
+            media_url,
+            referer=final_url
+        )
+
+        text = data.decode("utf-8", errors="replace")
+
+    if "#EXTINF:" not in text:
+        raise RuntimeError("M3U8 içinde TS segmenti bulunamadı")
+
+    entries = parse_media_playlist(text, final_url)
+
+    if not entries:
+        raise RuntimeError("Playlist boş veya TS adresi bulunamadı")
+
+    return entries, final_url
+
+
+def download_ts(entry, playlist_url, local_id):
+    filename = f"seg_{local_id:08d}.ts"
+
+    final_path = os.path.join(SEG_DIR, filename)
+    part_path = final_path + ".part"
+
+    data, _, content_type = request_url(
+        entry["url"],
+        referer=playlist_url,
+        timeout=25
+    )
+
+    if not data:
+        raise RuntimeError("TS segmenti boş geldi")
+
+    if data[0] != 0x47:
+        raise RuntimeError(
+            "İndirilen veri TS değil. İçerik türü: " + content_type
+        )
+
+    with open(part_path, "wb") as f:
+        f.write(data)
+        f.flush()
+        os.fsync(f.fileno())
+
+    os.replace(part_path, final_path)
+
+    return {
+        "filename": filename,
+        "duration": entry["duration"],
+        "source_sequence": entry["sequence"],
+        "size": len(data),
+    }
+
+
+def publish_manifest():
+    global ready
+
+    with state_lock:
+        current = list(segments)
+
+        if not current:
+            return
+
+        target_duration = max(
+            1,
+            math.ceil(max(item["duration"] for item in current))
+        )
+
+        lines = [
+            "#EXTM3U",
+            "#EXT-X-VERSION:3",
+            f"#EXT-X-TARGETDURATION:{target_duration}",
+            f"#EXT-X-MEDIA-SEQUENCE:{current[0]['local_sequence']}",
+        ]
+
+        for item in current:
+            lines.append(f"#EXTINF:{item['duration']:.3f},")
+            lines.append("/segments/" + item["filename"])
+
+        content = "\n".join(lines) + "\n"
+        temp_path = MANIFEST + ".tmp"
+
+        with open(temp_path, "w", encoding="utf-8") as f:
+            f.write(content)
+            f.flush()
+            os.fsync(f.fileno())
+
+        os.replace(temp_path, MANIFEST)
+        ready = True
+
+
+def cleanup_old_segments():
+    # Oynatılan segmentin 3 segment gerisindekiler tutulur.
+    with state_lock:
+        if played_sequence <= 0:
+            return
+
+        cutoff = played_sequence - KEEP_BEHIND
+
+        if cutoff <= 0:
+            return
+
+        removed = []
+
+        while segments:
+            first = segments[0]
+
+            if first["local_sequence"] >= cutoff:
+                break
+
+            removed.append(segments.popleft())
+
+        if not removed:
+            return
+
+        # Önce manifest güncellenir.
+        publish_manifest()
+
+        # Manifestten çıkarılan eski TS dosyaları silinir.
+        for item in removed:
+            path = os.path.join(SEG_DIR, item["filename"])
+
+            try:
+                os.remove(path)
+                log("[ESKİ TS SİLİNDİ] " + item["filename"])
+            except FileNotFoundError:
+                pass
+
+
+def report_played(sequence):
+    global played_sequence
+
+    try:
+        sequence = int(sequence)
+    except (TypeError, ValueError):
+        return
+
+    with state_lock:
+        if sequence > played_sequence:
+            played_sequence = sequence
+
+    cleanup_old_segments()
+
+
+def add_segment(entry, downloaded):
+    global local_sequence
+
+    with state_lock:
+        local_sequence += 1
+
+        downloaded["local_sequence"] = local_sequence
+        segments.append(downloaded)
+
+        # Sabit segment sınırı yok.
+        # Yeni TS dosyaları sınırsız eklenir.
+
+    publish_manifest()
+
+    size_mb = downloaded["size"] / 1024 / 1024
+
+    log(
+        f"[İNDİRİLDİ VE OYNATICIYA VERİLDİ] "
+        f"{downloaded['filename']} "
+        f"Boyut: {size_mb:.2f} MB "
+        f"Toplam: {len(segments)}"
+    )
+
+
+def downloader_loop():
+    global last_source_sequence
+    global downloader_running, last_error
+
+    downloader_running = True
+    first_download = True
+
+    log("[İNDİRME BAŞLADI] Kaynak kontrol ediliyor.")
+
+    while started.is_set():
+        try:
+            with poll_lock:
+                entries, playlist_url = get_media_playlist()
+
+                if first_download:
+                    # İlk açılışta kaynağın en yeni TS segmenti.
+                    candidate = max(
+                        entries,
+                        key=lambda item: item["sequence"]
+                    )
+                else:
+                    # Son indirilen kaynak segmentinden sonraki ilk TS.
+                    available = [
+                        item for item in entries
+                        if last_source_sequence is not None
+                        and item["sequence"] > last_source_sequence
+                    ]
+
+                    if not available:
+                        candidate = None
+                    else:
+                        candidate = min(
+                            available,
+                            key=lambda item: item["sequence"]
+                        )
+
+                if candidate is not None:
+                    log(
+                        f"[İNDİRİLİYOR] Kaynak TS: "
+                        f"{candidate['sequence']}"
+                    )
+
+                    downloaded = download_ts(
+                        candidate,
+                        playlist_url,
+                        local_sequence + 1
+                    )
+
+                    last_source_sequence = candidate["sequence"]
+                    first_download = False
+
+                    # Bekleme yok. TS hemen manifest'e eklenir.
+                    add_segment(candidate, downloaded)
+
+                    last_error = ""
+
+            time.sleep(REQUEST_INTERVAL)
+
+        except Exception as exc:
+            last_error = str(exc)
+            log("[HATA] " + last_error)
+            time.sleep(REQUEST_INTERVAL)
+
+    downloader_running = False
+    log("[DURDU] İndirme döngüsü sona erdi.")
+
+
+HTML = r"""<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>HLS Canlı Yayın</title>
+<style>
+*{box-sizing:border-box}
+body{
+  margin:0;background:#080808;color:#fff;
+  font-family:Arial,sans-serif;
+  display:flex;align-items:center;justify-content:center;
+  min-height:100vh;padding:16px
+}
+main{width:100%;max-width:900px;text-align:center}
+h2{margin:0 0 16px}
+video{
+  width:100%;background:#000;
+  aspect-ratio:16/9;display:none
+}
+button{
+  background:#d71920;color:white;border:0;
+  border-radius:8px;padding:15px 28px;
+  font-size:18px;font-weight:bold;margin:14px 5px;
+  cursor:pointer
+}
+button:disabled{opacity:.5}
+#status{min-height:28px;color:#ddd;margin-top:8px}
+#sound{background:#333;display:none}
+</style>
+</head>
+<body>
+<main>
+<h2>CANLI YAYIN</h2>
+<video id="video" controls playsinline></video>
+<button id="sound">🔊 SESİ AÇ</button>
+<div id="status">Yayın başlatılmayı bekliyor.</div>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.15/dist/hls.min.js"></script>
+<script>
+const video = document.getElementById("video");
+const soundButton = document.getElementById("sound");
+const statusBox = document.getElementById("status");
+
+let hls = null;
+let playerStarted = false;
+let checking = false;
+let lastReported = 0;
+
+async function reportPosition(sequence){
+  sequence = Number(sequence);
+
+  if(!Number.isFinite(sequence) || sequence <= lastReported){
+    return;
+  }
+
+  lastReported = sequence;
+
+  try{
+    await fetch("/played",{
+      method:"POST",
+      headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({sequence:sequence})
+    });
+  }catch(e){}
+}
+
+async function checkReady(){
+  if(checking) return;
+  checking = true;
+
+  while(!playerStarted){
+    try{
+      const response = await fetch("/status?_=" + Date.now(), {
+        cache:"no-store"
+      });
+
+      const state = await response.json();
+
+      if(state.error){
+        statusBox.textContent = "Hata: " + state.error;
+      }
+
+      if(state.ready){
+        playerStarted = true;
+        statusBox.textContent = "İlk segment hazır. Yayın açılıyor...";
+        startPlayer();
+        break;
+      }
+    }catch(e){}
+
+    await new Promise(resolve => setTimeout(resolve,300));
+  }
+
+  checking = false;
+}
+
+
+function startPlayer(){
+  video.style.display = "block";
+  video.muted = true;
+  video.autoplay = true;
+  video.playsInline = true;
+
+  const url = "/live.m3u8";
+  let retryTimer = null;
+
+  function tryAutoplay(){
+    if (!video.paused && !video.ended) return;
+
+    video.play().then(() => {
+      statusBox.textContent = "Yayın oynatılıyor.";
+      if(retryTimer){
+        clearInterval(retryTimer);
+        retryTimer = null;
+      }
+    }).catch(() => {
+      statusBox.textContent = "Yayın hazırlanıyor...";
+    });
+  }
+
+  video.addEventListener("loadeddata", tryAutoplay);
+  video.addEventListener("canplay", tryAutoplay);
+  video.addEventListener("playing", function(){
+    if(retryTimer){
+      clearInterval(retryTimer);
+      retryTimer = null;
+    }
+    statusBox.textContent = "Yayın oynatılıyor.";
+  });
+
+  if(video.canPlayType("application/vnd.apple.mpegurl")){
+    video.src = url;
+    video.load();
+    tryAutoplay();
+  }else if(window.Hls && Hls.isSupported()){
+    hls = new Hls({
+      enableWorker:true,
+      lowLatencyMode:false,
+      liveSyncDurationCount:1,
+      liveMaxLatencyDurationCount:4,
+      maxLiveSyncPlaybackRate:1.5,
+      backBufferLength:0
+    });
+
+    hls.attachMedia(video);
+
+    hls.on(Hls.Events.MEDIA_ATTACHED, function(){
+      hls.loadSource(url);
+    });
+
+    hls.on(Hls.Events.MANIFEST_PARSED, function(){
+      hls.startLoad(-1);
+      tryAutoplay();
+    });
+
+    hls.on(Hls.Events.FRAG_CHANGED, function(event,data){
+      if(data && data.frag){
+        reportPosition(data.frag.sn);
+      }
+    });
+
+    hls.on(Hls.Events.FRAG_LOADED, function(event,data){
+      statusBox.textContent = "TS indirildi; çözümleme bekleniyor. Parça: " +
+        (data && data.frag ? data.frag.sn : "?");
+    });
+
+    hls.on(Hls.Events.FRAG_PARSED, function(event,data){
+      statusBox.textContent = "TS çözümlendi. Parça: " +
+        (data && data.frag ? data.frag.sn : "?");
+    });
+
+    hls.on(Hls.Events.ERROR, function(event,data){
+      let detail = "HLS HATA: " + data.type + " / " + data.details;
+      if(data.response && data.response.code){
+        detail += " / HTTP " + data.response.code;
+      }
+      if(data.reason){
+        detail += " / " + data.reason;
+      }
+      statusBox.textContent = detail;
+
+      if(data.fatal){
+        if(data.type === Hls.ErrorTypes.NETWORK_ERROR){
+          hls.startLoad();
+        }else if(data.type === Hls.ErrorTypes.MEDIA_ERROR){
+          hls.recoverMediaError();
+        }
+      }
+    });
+
+    video.addEventListener("error", function(){
+      const e = video.error;
+      statusBox.textContent = "VIDEO HATA: " +
+        (e ? "kod " + e.code + " / " + e.message : "bilinmeyen hata");
+    });
+  }else{
+    statusBox.textContent = "Bu tarayıcı HLS oynatmayı desteklemiyor.";
+    return;
+  }
+
+  soundButton.style.display = "inline-block";
+
+  retryTimer = setInterval(function(){
+    if(!video.paused && !video.ended){
+      clearInterval(retryTimer);
+      retryTimer = null;
+      return;
+    }
+    tryAutoplay();
+  }, 700);
+}
+window.addEventListener("load", async function(){
+  statusBox.textContent = "İlk TS segmenti indiriliyor...";
+
+  try{
+    const response = await fetch("/start", {
+      method:"POST",
+      cache:"no-store"
+    });
+
+    if(!response.ok){
+      throw new Error("Sunucu başlatılamadı: " + response.status);
+    }
+
+    checkReady();
+  }catch(error){
+    statusBox.textContent = error.message;
+  }
+});
+
+soundButton.addEventListener("click", function(){
+  video.muted = false;
+  video.volume = 1;
+  video.play().catch(() => {});
+  soundButton.textContent = "SES AÇIK";
+});
+</script>
+</body>
+</html>
+"""
+
+
+class Handler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def send_data(self, status, data, content_type):
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header(
+            "Cache-Control",
+            "no-store, no-cache, must-revalidate"
+        )
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.end_headers()
+
+        try:
+            self.wfile.write(data)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+
+    def do_OPTIONS(self):
+        self.send_response(204)
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header(
+            "Access-Control-Allow-Methods",
+            "GET, POST, OPTIONS"
+        )
+        self.send_header(
+            "Access-Control-Allow-Headers",
+            "Content-Type"
+        )
+        self.end_headers()
+
+    def do_GET(self):
+        path = self.path.split("?", 1)[0]
+
+        if path == "/":
+            self.send_data(
+                200,
+                HTML.encode("utf-8"),
+                "text/html; charset=utf-8"
+            )
+            return
+
+        if path == "/status":
+            with state_lock:
+                data = {
+                    "ready": ready,
+                    "started": started.is_set(),
+                    "downloading": downloader_running,
+                    "segments": len(segments),
+                    "error": last_error,
+                }
+
+            self.send_data(
+                200,
+                json.dumps(data).encode(),
+                "application/json; charset=utf-8"
+            )
+            return
+
+        if path == "/live.m3u8":
+            with state_lock:
+                available = ready and os.path.isfile(MANIFEST)
+
+                if available:
+                    with open(MANIFEST, "rb") as f:
+                        data = f.read()
+                else:
+                    data = b"#EXTM3U\n"
+
+            self.send_data(
+                200 if available else 503,
+                data,
+                "application/vnd.apple.mpegurl"
+            )
+            return
+
+        if path.startswith("/segments/"):
+            filename = unquote(path[len("/segments/"):])
+
+            if (
+                not filename
+                or "/" in filename
+                or "\\" in filename
+                or not filename.endswith(".ts")
+            ):
+                self.send_error(400)
+                return
+
+            file_path = os.path.join(SEG_DIR, filename)
+
+            try:
+                with open(file_path, "rb") as f:
+                    data = f.read()
+
+                self.send_data(200, data, "video/mp2t")
+            except FileNotFoundError:
+                self.send_error(404)
+            except Exception:
+                self.send_error(500)
+
+            return
+
+        self.send_error(404)
+
+    def do_POST(self):
+        path = self.path.split("?", 1)[0]
+
+        if path == "/start":
+            if not started.is_set():
+                clear_history()
+                started.set()
+
+                thread = threading.Thread(
+                    target=downloader_loop,
+                    daemon=True
+                )
+                thread.start()
+
+                log("[BAŞLAT] Kullanıcı OYNAT düğmesine bastı.")
+
+            self.send_data(
+                202,
+                b'{"started":true}',
+                "application/json"
+            )
+            return
+
+        if path == "/played":
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                body = self.rfile.read(min(length, 4096))
+                data = json.loads(body.decode("utf-8"))
+
+                report_played(data.get("sequence"))
+
+            except Exception as exc:
+                log("[OYNATMA KONUMU HATASI] " + str(exc))
+
+            self.send_data(
+                200,
+                b'{"ok":true}',
+                "application/json"
+            )
+            return
+
+        self.send_error(404)
+
+    def log_message(self, fmt, *args):
+        log("[HTTP] " + (fmt % args))
+
+
+def main():
+    clear_history()
+
+    server = ThreadingHTTPServer((HOST, PORT), Handler)
+    server.daemon_threads = True
+
+    log("HLS TS sunucusu hazır.")
+    log("Eski TS segmentleri ve manifest temizlendi.")
+    log("Yeni TS segmentlerinde sabit sayı sınırı yok.")
+    log("İlk TS beklemeden oynatıcıya sunulacak.")
+    log("Oynatılan konumun 3 segment gerisi tutulacak.")
+    log("OYNAT düğmesine basılmadan indirme başlamayacak.")
+    log(f"Adres: http://127.0.0.1:{PORT}/")
+
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        log("Sunucu kapatılıyor.")
+    finally:
+        server.server_close()
+
+
+if __name__ == "__main__":
+    main()

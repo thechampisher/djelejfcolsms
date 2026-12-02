@@ -1,0 +1,10 @@
+TS indirme başlatıldı. İlk segment bekleniyor...
+İlk TS segmenti hazır.
+Aktif yayın listesi: http://127.0.0.1:8090/live.m3u8
+80 FPS segment dönüştürme başladı.
+Kaynak: http://127.0.0.1:8090/live.m3u8
+
+OYNATICI SUNUCUSU AÇILDI
+http://127.0.0.1:8091/
+Çıktı klasörü: /data/data/com.termux/files/home/hls-ts-indir/mp4_hls_80
+Segmentler geldikçe oynatılacak.

@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ISA TV HD - Yerel HLS</title>
+<style>
+html,body{margin:0;background:#000;width:100%;height:100%;overflow:hidden}
+video{width:100%;height:100%;object-fit:contain;background:#000}
+#status{position:fixed;top:10px;left:10px;color:white;background:#222b;padding:8px;border-radius:6px;font:14px Arial;z-index:5}
+</style>
+</head>
+<body>
+<div id="status">Yayın hazırlanıyor...</div>
+<video id="v" controls autoplay playsinline></video>
+<script src="https://cdn.jsdelivr.net/npm/hls.js@latest"></script>
+<script>
+const video=document.getElementById('v');
+const status=document.getElementById('status');
+const src='/live.m3u8';
+let hls;
+function start(){
+  if(hls){hls.destroy();hls=null;}
+  if(Hls.isSupported()){
+    hls=new Hls({
+      enableWorker:true,
+      lowLatencyMode:false,
+      liveSyncDurationCount:3,
+      liveMaxLatencyDurationCount:8,
+      maxLiveSyncPlaybackRate:1.05,
+      backBufferLength:30,
+      maxBufferLength:30,
+      maxMaxBufferLength:60,
+      manifestLoadingMaxRetry:20,
+      levelLoadingMaxRetry:20,
+      fragLoadingMaxRetry:10,
+      manifestLoadingRetryDelay:2000,
+      levelLoadingRetryDelay:2000,
+      fragLoadingRetryDelay:1500
+    });
+    hls.loadSource(src);
+    hls.attachMedia(video);
+    hls.on(Hls.Events.MANIFEST_PARSED,()=>{
+      status.textContent='Yayın oynatılıyor';
+      video.play().catch(()=>{status.textContent='Oynat düğmesine basın';});
+    });
+    hls.on(Hls.Events.ERROR,(e,d)=>{
+      status.textContent='HLS: '+d.details;
+      if(d.fatal){
+        if(d.type===Hls.ErrorTypes.NETWORK_ERROR) hls.startLoad();
+        else if(d.type===Hls.ErrorTypes.MEDIA_ERROR) hls.recoverMediaError();
+        else setTimeout(start,3000);
+      }
+    });
+  } else if(video.canPlayType('application/vnd.apple.mpegurl')){
+    video.src=src;
+    video.play().catch(()=>{});
+  } else {
+    status.textContent='Bu tarayıcı HLS desteklemiyor';
+  }
+}
+start();
+</script>
+</body>
+</html>

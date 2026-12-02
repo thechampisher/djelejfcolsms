@@ -1,0 +1,1285 @@
+#!/usr/bin/env python3
+import os
+import re
+import json
+import time
+import math
+import glob
+import shutil
+import threading
+import urllib.request
+import urllib.error
+from collections import deque
+from urllib.parse import urljoin, urlsplit, unquote
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+BASE = os.path.dirname(os.path.abspath(__file__))
+RUNS = os.path.join(BASE, "runs")
+SEG_DIR = os.path.join(RUNS, "live")
+MANIFEST = os.path.join(BASE, "live.m3u8")
+LOG_FILE = os.path.join(BASE, "hls_queue_live.log")
+CHANNEL_FILE = "/sdcard/Music/Channels.m3u"
+
+HOST = "0.0.0.0"
+PORT = 8090
+
+# Mevcut çalışan yayın
+DEFAULT_CHANNEL = {
+    "name": "Mevcut Çalışan Yayın",
+    "group": "Test Yayını",
+    "logo": "",
+    "url": "http://92.5.166.217/atv",
+    "headers": {"User-Agent": "Mozilla/5.0"},
+}
+
+KEEP_BEHIND = 3
+REQUEST_INTERVAL = 1
+REQUEST_TIMEOUT = 25
+
+state_lock = threading.RLock()
+channels = []
+segments = deque()
+
+generation = 0
+local_sequence = 0
+played_sequence = 0
+
+active_channel = None
+active_mode = "none"
+ready = False
+downloader_running = False
+last_error = ""
+
+os.makedirs(SEG_DIR, exist_ok=True)
+
+
+def log(message):
+    print(time.strftime("[%H:%M:%S]"), message, flush=True)
+
+
+def clean_live_files():
+    os.makedirs(SEG_DIR, exist_ok=True)
+
+    for pattern in ("seg_*.ts", "seg_*.ts.part"):
+        for path in glob.glob(os.path.join(SEG_DIR, pattern)):
+            try:
+                os.remove(path)
+            except OSError:
+                pass
+
+    for path in (MANIFEST, MANIFEST + ".tmp"):
+        try:
+            os.remove(path)
+        except FileNotFoundError:
+            pass
+
+
+def attr(line, name):
+    match = re.search(
+        r'(?:^|[\s,])' + re.escape(name) + r'="([^"]*)"',
+        line,
+        re.I
+    )
+    return match.group(1) if match else ""
+
+
+def parse_channels():
+    result = [dict(DEFAULT_CHANNEL)]
+
+    try:
+        with open(CHANNEL_FILE, "r", encoding="utf-8-sig", errors="replace") as f:
+            lines = f.read().splitlines()
+    except Exception as exc:
+        raise RuntimeError(
+            f"Channels.m3u okunamadı: {exc}"
+        )
+
+    current = None
+
+    for raw in lines:
+        line = raw.strip()
+
+        if not line:
+            continue
+
+        if line.startswith("#EXTINF"):
+            name = line.split(",", 1)[1].strip() if "," in line else ""
+
+            current = {
+                "name": name or attr(line, "tvg-name") or "İsimsiz kanal",
+                "group": attr(line, "group-title") or "Grupsuz",
+                "logo": attr(line, "tvg-logo"),
+                "url": "",
+                "headers": {},
+            }
+
+            if not current["name"]:
+                current["name"] = "İsimsiz kanal"
+
+            continue
+
+        if current is None:
+            continue
+
+        if line.startswith("#EXTVLCOPT:"):
+            value = line[len("#EXTVLCOPT:"):]
+
+            if "=" not in value:
+                continue
+
+            key, val = value.split("=", 1)
+            key = key.strip().lower()
+            val = val.strip()
+
+            if key == "http-user-agent":
+                current["headers"]["User-Agent"] = val
+            elif key == "http-origin":
+                current["headers"]["Origin"] = val
+            elif key in ("http-referrer", "http-referer"):
+                current["headers"]["Referer"] = val
+
+            continue
+
+        if line.startswith("#"):
+            continue
+
+        current["url"] = line
+        result.append(current)
+        current = None
+
+    for index, item in enumerate(result):
+        item["index"] = index
+
+    return result
+
+
+def request_open(url, headers=None, referer=None, timeout=REQUEST_TIMEOUT):
+    request_headers = {
+        "User-Agent": "Mozilla/5.0",
+        "Accept": "*/*",
+        "Connection": "close",
+    }
+
+    if headers:
+        request_headers.update(headers)
+
+    if referer and not request_headers.get("Referer"):
+        request_headers["Referer"] = referer
+
+    request = urllib.request.Request(
+        url,
+        headers=request_headers
+    )
+
+    return urllib.request.urlopen(request, timeout=timeout)
+
+
+def request_bytes(url, headers=None, referer=None, timeout=REQUEST_TIMEOUT):
+    with request_open(url, headers, referer, timeout) as response:
+        data = response.read()
+        return data, response.geturl(), response.headers.get("Content-Type", "")
+
+
+def detect_mode(channel):
+    url = channel["url"]
+    path = urlsplit(url).path.lower()
+
+    if path.endswith(".m3u8"):
+        return "hls"
+
+    if path.endswith(".ts"):
+        return "ts"
+
+    with request_open(
+        url,
+        channel.get("headers"),
+        timeout=15
+    ) as response:
+        first = response.read(8192)
+        content_type = response.headers.get("Content-Type", "").lower()
+
+    stripped = first.lstrip()
+
+    if (
+        stripped.startswith(b"#EXTM3U")
+        or b"#EXTINF:" in first
+        or "mpegurl" in content_type
+    ):
+        return "hls"
+
+    if first and first[0] == 0x47 and len(first) >= 188:
+        return "ts"
+
+    raise RuntimeError(
+        "Yayın türü algılanamadı. Content-Type: " + content_type
+    )
+
+
+def parse_media_playlist(text, playlist_url):
+    text = text.lstrip("\ufeff")
+    lines = text.splitlines()
+
+    if "#EXT-X-KEY" in text:
+        for line in lines:
+            if line.startswith("#EXT-X-KEY:") and "METHOD=NONE" not in line:
+                raise RuntimeError(
+                    "Şifreli HLS yayını desteklenmiyor."
+                )
+
+    if "#EXT-X-MAP:" in text:
+        raise RuntimeError(
+            "Bu yayın MPEG-TS yerine fMP4 segmentleri kullanıyor."
+        )
+
+    media_sequence = 0
+    match = re.search(
+        r"#EXT-X-MEDIA-SEQUENCE\s*:\s*(\d+)",
+        text
+    )
+
+    if match:
+        media_sequence = int(match.group(1))
+
+    sequence = media_sequence
+    duration = None
+    result = []
+
+    for raw in lines:
+        line = raw.strip()
+
+        if not line:
+            continue
+
+        if line.startswith("#EXTINF:"):
+            try:
+                duration = float(
+                    line.split(":", 1)[1].split(",", 1)[0]
+                )
+            except Exception:
+                duration = 10.0
+            continue
+
+        if line.startswith("#EXT-X-BYTERANGE"):
+            raise RuntimeError("HLS BYTERANGE segmentleri desteklenmiyor.")
+
+        if line.startswith("#"):
+            continue
+
+        if duration is not None:
+            result.append({
+                "sequence": sequence,
+                "duration": max(0.1, duration),
+                "url": urljoin(playlist_url, line),
+            })
+            sequence += 1
+            duration = None
+
+    return result
+
+
+def get_media_playlist(channel):
+    data, final_url, _ = request_bytes(
+        channel["url"],
+        channel.get("headers")
+    )
+
+    text = data.decode("utf-8", errors="replace").lstrip("\ufeff")
+
+    if "#EXT-X-STREAM-INF" in text:
+        variants = []
+        lines = text.splitlines()
+
+        for index, line in enumerate(lines):
+            if not line.strip().startswith("#EXT-X-STREAM-INF"):
+                continue
+
+            bandwidth_match = re.search(
+                r"BANDWIDTH=(\d+)",
+                line
+            )
+            bandwidth = int(bandwidth_match.group(1)) if bandwidth_match else 0
+
+            for next_line in lines[index + 1:]:
+                next_line = next_line.strip()
+
+                if next_line and not next_line.startswith("#"):
+                    variants.append((
+                        bandwidth,
+                        urljoin(final_url, next_line)
+                    ))
+                    break
+
+        if not variants:
+            raise RuntimeError("Master playlist içinde medya adresi bulunamadı.")
+
+        media_url = max(variants, key=lambda item: item[0])[1]
+
+        data, final_url, _ = request_bytes(
+            media_url,
+            channel.get("headers"),
+            referer=channel["url"]
+        )
+
+        text = data.decode("utf-8", errors="replace")
+
+    if "#EXTINF:" not in text:
+        raise RuntimeError("M3U8 içinde TS segmenti bulunamadı.")
+
+    entries = parse_media_playlist(text, final_url)
+
+    if not entries:
+        raise RuntimeError("Playlist boş veya TS adresi bulunamadı.")
+
+    return entries, final_url
+
+
+def is_current(token):
+    with state_lock:
+        return token == generation
+
+
+def download_ts(entry, playlist_url, channel, token, local_id):
+    data, _, content_type = request_bytes(
+        entry["url"],
+        channel.get("headers"),
+        referer=playlist_url,
+        timeout=35
+    )
+
+    if not data:
+        raise RuntimeError("TS segmenti boş geldi.")
+
+    if data[0] != 0x47:
+        raise RuntimeError(
+            "İndirilen veri TS değil. Content-Type: " + content_type
+        )
+
+    if not is_current(token):
+        return None
+
+    filename = f"seg_{local_id:08d}.ts"
+    final_path = os.path.join(SEG_DIR, filename)
+    part_path = final_path + ".part"
+
+    with open(part_path, "wb") as f:
+        f.write(data)
+        f.flush()
+        os.fsync(f.fileno())
+
+    if not is_current(token):
+        try:
+            os.remove(part_path)
+        except FileNotFoundError:
+            pass
+        return None
+
+    os.replace(part_path, final_path)
+
+    return {
+        "filename": filename,
+        "duration": entry["duration"],
+        "source_sequence": entry["sequence"],
+        "size": len(data),
+    }
+
+
+def publish_manifest_locked():
+    global ready
+
+    if not segments:
+        ready = False
+        return
+
+    current = list(segments)
+
+    target_duration = max(
+        1,
+        math.ceil(max(item["duration"] for item in current))
+    )
+
+    lines = [
+        "#EXTM3U",
+        "#EXT-X-VERSION:3",
+        f"#EXT-X-TARGETDURATION:{target_duration}",
+        f"#EXT-X-MEDIA-SEQUENCE:{current[0]['local_sequence']}",
+    ]
+
+    for item in current:
+        lines.append(f"#EXTINF:{item['duration']:.3f},")
+        lines.append("/segments/" + item["filename"])
+
+    content = "\n".join(lines) + "\n"
+
+    with open(MANIFEST + ".tmp", "w", encoding="utf-8") as f:
+        f.write(content)
+        f.flush()
+        os.fsync(f.fileno())
+
+    os.replace(MANIFEST + ".tmp", MANIFEST)
+    ready = True
+
+
+def cleanup_old_segments():
+    with state_lock:
+        if played_sequence <= 0:
+            return
+
+        cutoff = played_sequence - KEEP_BEHIND
+
+        if cutoff <= 0:
+            return
+
+        removed = []
+
+        while segments:
+            first = segments[0]
+
+            if first["local_sequence"] >= cutoff:
+                break
+
+            removed.append(segments.popleft())
+
+        if not removed:
+            return
+
+        publish_manifest_locked()
+
+        for item in removed:
+            path = os.path.join(SEG_DIR, item["filename"])
+
+            try:
+                os.remove(path)
+                log("[ESKİ TS SİLİNDİ] " + item["filename"])
+            except FileNotFoundError:
+                pass
+
+
+def report_played(sequence):
+    global played_sequence
+
+    try:
+        sequence = int(sequence)
+    except (TypeError, ValueError):
+        return
+
+    with state_lock:
+        if sequence > played_sequence:
+            played_sequence = sequence
+
+    cleanup_old_segments()
+
+
+def add_segment(downloaded, token):
+    global local_sequence
+
+    with state_lock:
+        if token != generation:
+            return
+
+        local_sequence += 1
+        downloaded["local_sequence"] = local_sequence
+        segments.append(downloaded)
+
+        publish_manifest_locked()
+
+        count = len(segments)
+
+    size_mb = downloaded["size"] / 1024 / 1024
+
+    log(
+        f"[TS HAZIR] {downloaded['filename']} "
+        f"{size_mb:.2f} MB | Bellek listesi: {count}"
+    )
+
+
+def downloader_loop(token, channel):
+    global downloader_running, last_error
+
+    first_download = True
+    last_source_sequence = None
+
+    with state_lock:
+        if token != generation:
+            return
+        downloader_running = True
+
+    log("[HLS BAŞLADI] " + channel["name"])
+
+    try:
+        while is_current(token):
+            try:
+                entries, playlist_url = get_media_playlist(channel)
+
+                if first_download:
+                    candidate = max(
+                        entries,
+                        key=lambda item: item["sequence"]
+                    )
+                else:
+                    available = [
+                        item for item in entries
+                        if last_source_sequence is not None
+                        and item["sequence"] > last_source_sequence
+                    ]
+
+                    candidate = (
+                        min(available, key=lambda item: item["sequence"])
+                        if available else None
+                    )
+
+                if candidate is not None:
+                    log(
+                        "[İNDİRİLİYOR] "
+                        + channel["name"]
+                        + " | Kaynak TS: "
+                        + str(candidate["sequence"])
+                    )
+
+                    with state_lock:
+                        next_id = local_sequence + 1
+
+                    downloaded = download_ts(
+                        candidate,
+                        playlist_url,
+                        channel,
+                        token,
+                        next_id
+                    )
+
+                    if downloaded is None or not is_current(token):
+                        break
+
+                    last_source_sequence = candidate["sequence"]
+                    first_download = False
+
+                    add_segment(downloaded, token)
+
+                    with state_lock:
+                        if token == generation:
+                            last_error = ""
+
+                time.sleep(REQUEST_INTERVAL)
+
+            except Exception as exc:
+                with state_lock:
+                    if token == generation:
+                        last_error = str(exc)
+
+                log("[HLS HATA] " + str(exc))
+                time.sleep(REQUEST_INTERVAL)
+
+    finally:
+        with state_lock:
+            if token == generation:
+                downloader_running = False
+
+        log("[HLS DURDU] " + channel["name"])
+
+
+def select_channel(index):
+    global generation, active_channel, active_mode
+    global local_sequence, played_sequence, ready
+    global downloader_running, last_error
+
+    if index < 0 or index >= len(channels):
+        raise RuntimeError("Geçersiz kanal numarası.")
+
+    channel = channels[index]
+
+    # Önce eski kanalın indirmesini geçersiz kıl.
+    with state_lock:
+        generation += 1
+        token = generation
+
+        active_channel = channel
+        active_mode = "checking"
+
+        local_sequence = 0
+        played_sequence = 0
+        ready = False
+        downloader_running = False
+        last_error = ""
+        segments.clear()
+
+    # Kanal değiştiği anda eski TS segmentleri temizlenir.
+    clean_live_files()
+
+    log("[KANAL DEĞİŞTİ] " + channel["name"])
+    log("[ESKİ TS SEGMENTLERİ TEMİZLENDİ]")
+
+    mode = detect_mode(channel)
+
+    with state_lock:
+        if token != generation:
+            raise RuntimeError("Kanal seçimi değiştirildi.")
+
+        active_mode = mode
+
+    log("[YAYIN TÜRÜ] " + mode.upper())
+
+    if mode == "hls":
+        thread = threading.Thread(
+            target=downloader_loop,
+            args=(token, channel),
+            daemon=True
+        )
+        thread.start()
+
+    return {
+        "ok": True,
+        "index": index,
+        "name": channel["name"],
+        "mode": mode,
+    }
+
+
+HTML = r"""<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Canlı TV Oynatıcı</title>
+
+<style>
+*{box-sizing:border-box}
+body{
+ margin:0;background:#080b12;color:#fff;
+ font-family:Arial,sans-serif;height:100vh;overflow:hidden
+}
+#app{display:flex;height:100vh}
+#sidebar{
+ width:340px;min-width:260px;background:#111827;
+ display:flex;flex-direction:column;border-right:1px solid #283044
+}
+#brand{padding:18px;font-size:22px;font-weight:bold;color:#fff}
+#search{
+ margin:0 12px 12px;padding:12px;border-radius:8px;
+ border:1px solid #39445a;background:#080b12;color:white;font-size:15px
+}
+#groups{
+ display:flex;gap:7px;overflow-x:auto;padding:0 12px 12px;
+ flex-wrap:wrap;max-height:130px;overflow-y:auto
+}
+.group{
+ border:0;border-radius:7px;padding:8px 10px;
+ background:#263246;color:#ddd;white-space:nowrap
+}
+.group.active{background:#d71920;color:white}
+#channelCount{padding:5px 14px;color:#9ca3af;font-size:12px}
+#channels{overflow-y:auto;flex:1}
+.channel{
+ display:flex;align-items:center;gap:11px;padding:10px 13px;
+ cursor:pointer;border-bottom:1px solid #202b3b;min-height:57px
+}
+.channel:active,.channel.active{background:#263246}
+.channel.active{border-left:4px solid #e11d2e}
+.channel img{
+ width:42px;height:42px;object-fit:contain;background:#080b12;
+ border-radius:6px;flex-shrink:0
+}
+.channelName{font-size:14px;line-height:1.3}
+.channelGroup{font-size:11px;color:#9ca3af;margin-top:4px}
+#main{
+ flex:1;min-width:0;display:flex;flex-direction:column;
+ align-items:center;justify-content:center;padding:18px
+}
+#playerTitle{font-size:20px;font-weight:bold;margin-bottom:14px;text-align:center}
+#videoWrap{
+ width:100%;max-width:1100px;background:#000;position:relative;
+ aspect-ratio:16/9;display:flex;align-items:center;justify-content:center
+}
+video{width:100%;height:100%;background:#000;object-fit:contain}
+#status{
+ width:100%;max-width:1100px;min-height:38px;
+ padding:12px 5px;color:#d1d5db;text-align:center;font-size:14px
+}
+#sound{
+ border:0;border-radius:8px;padding:12px 22px;
+ background:#d71920;color:white;font-weight:bold;font-size:15px
+}
+#mobileMenu{display:none}
+@media(max-width:700px){
+ #sidebar{width:42%;min-width:135px}
+ #brand{font-size:17px;padding:12px 8px}
+ #search{margin:0 7px 8px;padding:9px;width:calc(100% - 14px)}
+ #groups{padding:0 7px 8px;gap:5px}
+ .group{font-size:11px;padding:7px}
+ .channel{padding:8px 6px;gap:7px;min-height:52px}
+ .channel img{width:30px;height:30px}
+ .channelName{font-size:12px}
+ .channelGroup{font-size:10px}
+ #main{padding:8px}
+ #playerTitle{font-size:15px}
+ #status{font-size:12px}
+}
+</style>
+</head>
+
+<body>
+<div id="app">
+
+<aside id="sidebar">
+ <div id="brand">📺 CANLI TV</div>
+ <input id="search" placeholder="Kanal ara...">
+ <div id="groups"></div>
+ <div id="channelCount">Kanallar yükleniyor...</div>
+ <div id="channels"></div>
+</aside>
+
+<main id="main">
+ <div id="playerTitle">Kanal seç</div>
+ <div id="videoWrap">
+  <video id="video" controls playsinline autoplay></video>
+ </div>
+ <div id="status">Listeden bir kanal seç.</div>
+ <button id="sound">🔊 SESİ AÇ</button>
+</main>
+
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.15/dist/hls.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/mpegts.js@1.8.0/dist/mpegts.min.js"></script>
+
+<script>
+const video=document.getElementById("video");
+const statusBox=document.getElementById("status");
+const titleBox=document.getElementById("playerTitle");
+const listBox=document.getElementById("channels");
+const groupsBox=document.getElementById("groups");
+const countBox=document.getElementById("channelCount");
+const searchBox=document.getElementById("search");
+const soundButton=document.getElementById("sound");
+
+let channels=[];
+let activeGroup="Tümü";
+let activeIndex=-1;
+let hls=null;
+let tsPlayer=null;
+let lastReported=0;
+
+function status(text){
+ statusBox.textContent=text;
+}
+
+function destroyPlayer(){
+ if(hls){
+  try{hls.destroy()}catch(e){}
+  hls=null;
+ }
+ if(tsPlayer){
+  try{
+   tsPlayer.pause();
+   tsPlayer.unload();
+   tsPlayer.detachMediaElement();
+   tsPlayer.destroy();
+  }catch(e){}
+  tsPlayer=null;
+ }
+ video.pause();
+ video.removeAttribute("src");
+ video.load();
+ video.muted=true;
+ lastReported=0;
+}
+
+function reportPosition(sequence){
+ sequence=Number(sequence);
+ if(!Number.isFinite(sequence)||sequence<=lastReported)return;
+ lastReported=sequence;
+ fetch("/played",{
+  method:"POST",
+  headers:{"Content-Type":"application/json"},
+  body:JSON.stringify({sequence})
+ }).catch(()=>{});
+}
+
+function playVideo(){
+ video.play().catch(()=>status("Yayın hazır. Oynatmak için ▶ tuşuna bas."));
+}
+
+function startHls(){
+ status("HLS hazırlanıyor...");
+
+ if(window.Hls && Hls.isSupported()){
+  hls=new Hls({
+   enableWorker:true,
+   lowLatencyMode:false,
+   liveSyncDurationCount:1,
+   liveMaxLatencyDurationCount:4,
+   maxLiveSyncPlaybackRate:1.5,
+   backBufferLength:0
+  });
+
+  hls.attachMedia(video);
+
+  hls.on(Hls.Events.MEDIA_ATTACHED,async()=>{
+   status("İlk TS segmenti bekleniyor...");
+   for(let i=0;i<120;i++){
+    try{
+     const r=await fetch("/status",{cache:"no-store"});
+     const st=await r.json();
+     if(st.ready){
+      status("İlk TS hazır. HLS başlatılıyor...");
+      hls.loadSource("/live.m3u8");
+      return;
+     }
+     if(st.error){
+      status("Yayın bekleniyor: "+st.error);
+     }
+    }catch(e){}
+    await new Promise(resolve=>setTimeout(resolve,500));
+   }
+   status("İlk TS segmenti 60 saniyede hazır olmadı. Kanalı kontrol edin.");
+  });
+
+  hls.on(Hls.Events.MANIFEST_PARSED,()=>{
+   status("HLS hazır. Yayın başlatılıyor...");
+   hls.startLoad(-1);
+   playVideo();
+  });
+
+  hls.on(Hls.Events.FRAG_CHANGED,(event,data)=>{
+   if(data && data.frag){
+    reportPosition(data.frag.sn);
+   }
+  });
+
+  hls.on(Hls.Events.ERROR,(event,data)=>{
+   status("HLS HATA: "+data.type+" / "+data.details);
+   if(data.fatal){
+    if(data.type===Hls.ErrorTypes.NETWORK_ERROR){
+     hls.startLoad();
+    }else if(data.type===Hls.ErrorTypes.MEDIA_ERROR){
+     hls.recoverMediaError();
+    }
+   }
+  });
+
+ }else if(video.canPlayType("application/vnd.apple.mpegurl")){
+  video.src="/live.m3u8";
+  video.load();
+  playVideo();
+ }else{
+  status("Bu tarayıcı HLS oynatmayı desteklemiyor.");
+ }
+}
+
+function startTs(){
+ status("Doğrudan TS bağlantısı açılıyor...");
+
+ if(!window.mpegts || !mpegts.isSupported()){
+  status("Chrome MPEG-TS oynatma desteği bulunamadı.");
+  return;
+ }
+
+ tsPlayer=mpegts.createPlayer({
+  type:"mpegts",
+  isLive:true,
+  url:"/stream.ts"
+ },{
+  enableWorker:true,
+  enableStashBuffer:true,
+  stashInitialSize:128*1024,
+  liveBufferLatencyChasing:true,
+  liveBufferLatencyMaxLatency:3,
+  liveBufferLatencyMinRemain:0.5,
+  autoCleanupSourceBuffer:true,
+  autoCleanupMaxBackwardDuration:30,
+  autoCleanupMinBackwardDuration:15
+ });
+
+ tsPlayer.attachMediaElement(video);
+
+ tsPlayer.on(mpegts.Events.ERROR,(type,detail,info)=>{
+  status("TS HATA: "+type+" / "+detail);
+ });
+
+ tsPlayer.on(mpegts.Events.LOADING_COMPLETE,()=>{
+  status("TS bağlantısı tamamlandı.");
+ });
+
+ tsPlayer.load();
+ tsPlayer.play().then(()=>{
+  status("Doğrudan TS yayını oynatılıyor.");
+ }).catch(()=>{
+  status("TS hazır. Oynatmak için ▶ tuşuna bas.");
+ });
+}
+
+async function selectChannel(index){
+ const channel=channels[index];
+ if(!channel)return;
+
+ activeIndex=index;
+ renderChannels();
+
+ destroyPlayer();
+
+ titleBox.textContent=channel.name;
+ status("Kanal seçiliyor; eski segmentler temizleniyor...");
+
+ try{
+  const response=await fetch("/select",{
+   method:"POST",
+   headers:{"Content-Type":"application/json"},
+   body:JSON.stringify({index})
+  });
+
+  const result=await response.json();
+
+  if(!response.ok || !result.ok){
+   throw new Error(result.error || "Kanal açılamadı.");
+  }
+
+  if(result.mode==="hls"){
+   startHls();
+  }else if(result.mode==="ts"){
+   startTs();
+  }else{
+   status("Desteklenmeyen yayın türü: "+result.mode);
+  }
+
+ }catch(e){
+  status("KANAL HATASI: "+e.message);
+ }
+}
+
+function renderGroups(){
+ const names=["Tümü",...new Set(channels.map(c=>c.group||"Grupsuz"))];
+
+ groupsBox.innerHTML="";
+
+ for(const name of names){
+  const button=document.createElement("button");
+  button.className="group"+(activeGroup===name?" active":"");
+  button.textContent=name;
+  button.onclick=()=>{
+   activeGroup=name;
+   renderGroups();
+   renderChannels();
+  };
+  groupsBox.appendChild(button);
+ }
+}
+
+function renderChannels(){
+ const query=searchBox.value.trim().toLocaleLowerCase("tr");
+ const filtered=channels.filter(c=>{
+  const groupOk=activeGroup==="Tümü" || c.group===activeGroup;
+  const text=(c.name+" "+c.group).toLocaleLowerCase("tr");
+  return groupOk && text.includes(query);
+ });
+
+ countBox.textContent=filtered.length+" kanal";
+
+ listBox.innerHTML="";
+
+ filtered.forEach(channel=>{
+  const row=document.createElement("div");
+  row.className="channel"+(channel.index===activeIndex?" active":"");
+
+  if(channel.logo){
+   const img=document.createElement("img");
+   img.src=channel.logo;
+   img.loading="lazy";
+   img.onerror=()=>img.style.display="none";
+   row.appendChild(img);
+  }
+
+  const info=document.createElement("div");
+  const name=document.createElement("div");
+  name.className="channelName";
+  name.textContent=channel.name;
+
+  const group=document.createElement("div");
+  group.className="channelGroup";
+  group.textContent=channel.group;
+
+  info.appendChild(name);
+  info.appendChild(group);
+  row.appendChild(info);
+
+  row.onclick=()=>selectChannel(channel.index);
+  listBox.appendChild(row);
+ });
+}
+
+async function loadChannels(){
+ try{
+  const response=await fetch("/api/channels",{cache:"no-store"});
+  const data=await response.json();
+
+  if(!response.ok)throw new Error(data.error||"Kanal listesi okunamadı.");
+
+  channels=data.channels;
+  renderGroups();
+  renderChannels();
+  countBox.textContent=channels.length+" kanal yüklendi";
+  status("Kanal listesinden yayın seç.");
+ }catch(e){
+  countBox.textContent="Liste okunamadı";
+  status("KANAL LİSTESİ HATASI: "+e.message);
+ }
+}
+
+searchBox.addEventListener("input",renderChannels);
+
+soundButton.addEventListener("click",()=>{
+ video.muted=false;
+ video.volume=1;
+ video.play().catch(()=>{});
+ soundButton.textContent="SES AÇIK";
+});
+
+video.addEventListener("playing",()=>{
+ status("Yayın oynatılıyor.");
+});
+
+video.addEventListener("waiting",()=>{
+ status("Yayın yükleniyor...");
+});
+
+video.addEventListener("error",()=>{
+ if(video.error){
+  status("VIDEO HATA: "+video.error.code);
+ }
+});
+
+loadChannels();
+</script>
+</body>
+</html>
+"""
+
+
+class Handler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.0"
+
+    def send_data(self, status_code, data, content_type):
+        self.send_response(status_code)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Connection", "close")
+        self.end_headers()
+
+        try:
+            self.wfile.write(data)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+
+    def send_json(self, status_code, data):
+        self.send_data(
+            status_code,
+            json.dumps(data, ensure_ascii=False).encode("utf-8"),
+            "application/json; charset=utf-8"
+        )
+
+    def do_GET(self):
+        path = self.path.split("?", 1)[0]
+
+        if path == "/":
+            self.send_data(
+                200,
+                HTML.encode("utf-8"),
+                "text/html; charset=utf-8"
+            )
+            return
+
+        if path == "/api/channels":
+            try:
+                public_channels = [
+                    {
+                        "index": c["index"],
+                        "name": c["name"],
+                        "group": c["group"],
+                        "logo": c["logo"],
+                    }
+                    for c in channels
+                ]
+
+                self.send_json(200, {
+                    "count": len(public_channels),
+                    "channels": public_channels
+                })
+            except Exception as exc:
+                self.send_json(500, {"error": str(exc)})
+            return
+
+        if path in ("/status", "/api/status"):
+            with state_lock:
+                data = {
+                    "ready": ready,
+                    "mode": active_mode,
+                    "channel": active_channel["name"] if active_channel else "",
+                    "started": active_channel is not None,
+                    "downloading": downloader_running,
+                    "segments": len(segments),
+                    "error": last_error,
+                }
+
+            self.send_json(200, data)
+            return
+
+        if path == "/live.m3u8":
+            with state_lock:
+                available = (
+                    active_mode == "hls"
+                    and ready
+                    and os.path.isfile(MANIFEST)
+                )
+
+                if available:
+                    with open(MANIFEST, "rb") as f:
+                        data = f.read()
+                else:
+                    data = b"#EXTM3U\n"
+
+            self.send_data(
+                200 if available else 503,
+                data,
+                "application/vnd.apple.mpegurl"
+            )
+            return
+
+        if path.startswith("/segments/"):
+            filename = unquote(path[len("/segments/"):])
+
+            if (
+                not filename
+                or "/" in filename
+                or "\\" in filename
+                or not filename.endswith(".ts")
+            ):
+                self.send_error(400)
+                return
+
+            file_path = os.path.join(SEG_DIR, filename)
+
+            try:
+                size = os.path.getsize(file_path)
+
+                self.send_response(200)
+                self.send_header("Content-Type", "video/mp2t")
+                self.send_header("Content-Length", str(size))
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Connection", "close")
+                self.end_headers()
+
+                with open(file_path, "rb") as f:
+                    shutil.copyfileobj(f, self.wfile, 256 * 1024)
+
+            except FileNotFoundError:
+                self.send_error(404)
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+            return
+
+        if path == "/stream.ts":
+            with state_lock:
+                channel = active_channel
+                token = generation
+                mode = active_mode
+
+            if not channel or mode != "ts":
+                self.send_error(409, "Aktif doğrudan TS kanalı yok.")
+                return
+
+            response = None
+
+            try:
+                response = request_open(
+                    channel["url"],
+                    channel.get("headers"),
+                    timeout=60
+                )
+
+                self.send_response(200)
+                self.send_header(
+                    "Content-Type",
+                    response.headers.get("Content-Type", "video/mp2t")
+                )
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Connection", "close")
+                self.end_headers()
+
+                while is_current(token):
+                    chunk = response.read(128 * 1024)
+
+                    if not chunk:
+                        break
+
+                    self.wfile.write(chunk)
+                    self.wfile.flush()
+
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+            except Exception as exc:
+                log("[DOĞRUDAN TS HATASI] " + str(exc))
+            finally:
+                if response:
+                    response.close()
+
+            return
+
+        self.send_error(404)
+
+    def do_POST(self):
+        path = self.path.split("?", 1)[0]
+
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+            body = self.rfile.read(min(length, 8192)) if length else b"{}"
+            data = json.loads(body.decode("utf-8"))
+        except Exception:
+            data = {}
+
+        if path == "/select":
+            try:
+                result = select_channel(int(data.get("index", -1)))
+                self.send_json(200, result)
+            except Exception as exc:
+                log("[KANAL SEÇİM HATASI] " + str(exc))
+                self.send_json(400, {
+                    "ok": False,
+                    "error": str(exc)
+                })
+            return
+
+        if path == "/played":
+            report_played(data.get("sequence"))
+            self.send_json(200, {"ok": True})
+            return
+
+        self.send_error(404)
+
+    def log_message(self, fmt, *args):
+        log("[HTTP] " + (fmt % args))
+
+
+def main():
+    global channels
+
+    channels = parse_channels()
+    clean_live_files()
+
+    log("Kanal listesi yüklendi: " + str(len(channels)))
+    log("Mevcut çalışan yayın listeye eklendi.")
+    log("HLS ve doğrudan TS desteği hazır.")
+    log("VLC User-Agent / Origin / Referer başlıkları etkin.")
+    log("Kanal değişiminde eski TS segmentleri temizlenir.")
+    log("Oynatma gerisinde tutulacak segment: " + str(KEEP_BEHIND))
+    log("FFmpeg kullanılmıyor.")
+    log("Adres: http://127.0.0.1:" + str(PORT))
+
+    server = ThreadingHTTPServer((HOST, PORT), Handler)
+    server.daemon_threads = True
+
+    try:
+        server.serve_forever()
+    finally:
+        server.server_close()
+
+
+if __name__ == "__main__":
+    main()

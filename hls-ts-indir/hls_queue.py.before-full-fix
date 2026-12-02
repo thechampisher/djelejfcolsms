@@ -1,0 +1,395 @@
+import os
+import re
+import time
+import math
+import shutil
+import subprocess
+import threading
+from pathlib import Path
+from collections import deque
+from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
+
+BASE = Path.home() / "hls-ts-indir"
+RUNS = BASE / "runs"
+LOG = BASE / "kuyruk.log"
+
+BASE.mkdir(parents=True, exist_ok=True)
+RUNS.mkdir(parents=True, exist_ok=True)
+
+SOURCE = "http://line.watchtivo-8k.com/play/live.php?mac=00:1A:79:A8:B7:16&stream=988854&extension=m3u8"
+PORT = 8090
+MAX_SEGMENTS = 18
+RETRY_SECONDS = 4
+
+MANIFEST = BASE / "live.m3u8"
+
+segments = []
+next_sequence = 0
+discontinuity_sequence = 0
+timeline_end = 0.0
+lock = threading.RLock()
+
+HTML = r"""<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ISA TV HD</title>
+<style>
+html,body{margin:0;width:100%;height:100%;background:#000;overflow:hidden}
+video{width:100%;height:100%;object-fit:contain;background:#000}
+#status{position:fixed;top:10px;left:10px;padding:8px 12px;
+background:#222b;color:white;border-radius:6px;font:14px Arial;z-index:5}
+</style>
+</head>
+<body>
+<div id="status">Yayın hazırlanıyor...</div>
+<video id="v" controls autoplay playsinline></video>
+<script src="https://cdn.jsdelivr.net/npm/hls.js@latest"></script>
+<script>
+const video=document.getElementById('v');
+const status=document.getElementById('status');
+let hls=null;
+
+function start(){
+  if(hls){hls.destroy();hls=null;}
+
+  if(Hls.isSupported()){
+    hls=new Hls({
+      enableWorker:true,
+      lowLatencyMode:false,
+      liveSyncDurationCount:5,
+      liveMaxLatencyDurationCount:20,
+      maxLiveSyncPlaybackRate:1,
+      maxBufferLength:30,
+      maxMaxBufferLength:45,
+      backBufferLength:20,
+      manifestLoadingMaxRetry:20,
+      levelLoadingMaxRetry:20,
+      fragLoadingMaxRetry:15,
+      manifestLoadingRetryDelay:2000,
+      levelLoadingRetryDelay:2000,
+      fragLoadingRetryDelay:1500
+    });
+
+    hls.loadSource('/live.m3u8');
+    hls.attachMedia(video);
+
+    hls.on(Hls.Events.MANIFEST_PARSED,()=>{
+      status.textContent='Yayın oynatılıyor';
+      video.play().catch(()=>status.textContent='Oynat düğmesine basın');
+    });
+
+    hls.on(Hls.Events.ERROR,(event,data)=>{
+      status.textContent='HLS: '+data.details;
+
+      if(data.fatal){
+        if(data.type===Hls.ErrorTypes.NETWORK_ERROR){
+          hls.startLoad();
+        }else if(data.type===Hls.ErrorTypes.MEDIA_ERROR){
+          hls.recoverMediaError();
+        }else{
+          setTimeout(start,3000);
+        }
+      }
+    });
+
+  }else if(video.canPlayType('application/vnd.apple.mpegurl')){
+    video.src='/live.m3u8';
+    video.play().catch(()=>{});
+  }else{
+    status.textContent='HLS desteklenmiyor';
+  }
+}
+
+start();
+</script>
+</body>
+</html>
+"""
+
+(BASE / "index.html").write_text(HTML, encoding="utf-8")
+
+
+class Handler(SimpleHTTPRequestHandler):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, directory=str(BASE), **kwargs)
+
+    def guess_type(self, path):
+        if path.endswith(".m3u8"):
+            return "application/vnd.apple.mpegurl"
+        if path.endswith(".ts"):
+            return "video/mp2t"
+        return super().guess_type(path)
+
+    def end_headers(self):
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Cache-Control", "no-store, no-cache, must-revalidate")
+        self.send_header("Access-Control-Allow-Headers", "*")
+        super().end_headers()
+
+    def log_message(self, fmt, *args):
+        print("[HTTP]", fmt % args, flush=True)
+
+
+def start_server():
+    server = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
+    print(f"[SUNUCU] http://127.0.0.1:{PORT}/", flush=True)
+    server.serve_forever()
+
+
+def publish_manifest():
+    global discontinuity_sequence
+
+    with lock:
+        if not segments:
+            return
+
+        max_duration = max(x["duration"] for x in segments)
+        target_duration = max(4, math.ceil(max_duration))
+
+        first_sequence = segments[0]["sequence"]
+
+        lines = [
+            "#EXTM3U",
+            "#EXT-X-VERSION:6",
+            f"#EXT-X-TARGETDURATION:{target_duration}",
+            f"#EXT-X-MEDIA-SEQUENCE:{first_sequence}",
+            f"#EXT-X-DISCONTINUITY-SEQUENCE:{discontinuity_sequence}",
+            "#EXT-X-INDEPENDENT-SEGMENTS"
+        ]
+
+        for item in segments:
+            if item["discontinuity"]:
+                lines.append("#EXT-X-DISCONTINUITY")
+
+            lines.append(f'#EXTINF:{item["duration"]:.6f},')
+            lines.append(item["uri"])
+
+        temp = BASE / "live.m3u8.tmp"
+        temp.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        os.replace(temp, MANIFEST)
+
+
+def cleanup_runs(active_run=None):
+    with lock:
+        used = set()
+
+        for item in segments:
+            first = item["uri"].split("/", 2)
+            if len(first) >= 2:
+                used.add(first[1])
+
+    for folder in RUNS.iterdir():
+        if not folder.is_dir():
+            continue
+
+        if folder.name == active_run or folder.name in used:
+            continue
+
+        try:
+            shutil.rmtree(folder)
+        except OSError:
+            pass
+
+
+def read_session_playlist(run_dir, run_id, seen, first_segment):
+    global next_sequence, discontinuity_sequence, timeline_end
+
+    playlist = run_dir / "session.m3u8"
+
+    if not playlist.exists():
+        return
+
+    try:
+        text = playlist.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return
+
+    pending_duration = None
+    added = False
+
+    for line in text.splitlines():
+        line = line.strip()
+
+        if line.startswith("#EXTINF:"):
+            try:
+                pending_duration = float(
+                    line.split(":", 1)[1].split(",", 1)[0]
+                )
+            except ValueError:
+                pending_duration = None
+
+        elif line and not line.startswith("#") and pending_duration is not None:
+            filename = Path(line).name
+            key = (run_id, filename)
+            file_path = run_dir / filename
+
+            if key in seen:
+                pending_duration = None
+                continue
+
+            if not file_path.is_file():
+                pending_duration = None
+                continue
+
+            try:
+                if file_path.stat().st_size < 188:
+                    pending_duration = None
+                    continue
+            except OSError:
+                pending_duration = None
+                continue
+
+            with lock:
+                item = {
+                    "sequence": next_sequence,
+                    "duration": pending_duration,
+                    "uri": f"runs/{run_id}/{filename}",
+                    "discontinuity": bool(first_segment[0] and segments)
+                }
+
+                segments.append(item)
+                timeline_end += pending_duration
+                next_sequence += 1
+                first_segment[0] = False
+                added = True
+
+                while len(segments) > MAX_SEGMENTS:
+                    removed = segments.pop(0)
+                    if removed["discontinuity"]:
+                        discontinuity_sequence += 1
+
+            seen.add(key)
+            pending_duration = None
+
+    if added:
+        publish_manifest()
+
+
+def run_ffmpeg(run_id):
+    run_dir = RUNS / run_id
+    run_dir.mkdir(parents=True, exist_ok=True)
+
+    output_playlist = run_dir / "session.m3u8"
+    segment_pattern = run_dir / "seg_%05d.ts"
+
+    with lock:
+        timeline_offset = timeline_end
+
+    command = [
+        "ffmpeg",
+        "-hide_banner",
+        "-loglevel", "info",
+        "-y",
+
+        "-reconnect", "1",
+        "-reconnect_streamed", "1",
+        "-reconnect_delay_max", "5",
+        "-rw_timeout", "12000000",
+        "-fflags", "+genpts+discardcorrupt",
+
+        "-i", SOURCE,
+
+        "-map", "0:v:0",
+        "-map", "0:a:0?",
+
+        "-vf", f"setpts=PTS-STARTPTS+{timeline_offset:.6f}/TB",
+        "-af", f"asetpts=PTS-STARTPTS+{timeline_offset:.6f}/TB",
+
+        "-c:v", "libx264",
+        "-preset", "ultrafast",
+        "-tune", "zerolatency",
+        "-crf", "23",
+        "-pix_fmt", "yuv420p",
+        "-r", "25",
+        "-g", "100",
+        "-keyint_min", "100",
+        "-sc_threshold", "0",
+        "-force_key_frames", "expr:gte(t,n_forced*4)",
+
+        "-c:a", "aac",
+        "-b:a", "128k",
+        "-ar", "48000",
+
+        
+        "-max_muxing_queue_size", "2048",
+
+        "-f", "hls",
+        "-hls_time", "4",
+        "-hls_list_size", "0",
+        "-hls_flags", "independent_segments+temp_file",
+        "-hls_segment_filename", str(segment_pattern),
+        str(output_playlist)
+    ]
+
+    print(f"[FFMPEG] Yeni bağlantı: {run_id}", flush=True)
+
+    with open(LOG, "a", buffering=1) as log:
+        log.write(f"\n===== BAĞLANTI {run_id} =====\n")
+
+        process = subprocess.Popen(
+            command,
+            cwd=str(run_dir),
+            stdout=log,
+            stderr=subprocess.STDOUT
+        )
+
+        seen = set()
+        first_segment = [True]
+
+        try:
+            while process.poll() is None:
+                read_session_playlist(
+                    run_dir, run_id, seen, first_segment
+                )
+                time.sleep(0.5)
+
+            read_session_playlist(
+                run_dir, run_id, seen, first_segment
+            )
+
+        except KeyboardInterrupt:
+            process.terminate()
+            try:
+                process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                process.kill()
+            raise
+
+        print(f"[FFMPEG] Bağlantı sona erdi. Kod: {process.returncode}", flush=True)
+
+    return process.returncode
+
+
+def main():
+    threading.Thread(target=start_server, daemon=True).start()
+
+    print("[HLS] Ayrı oturumlu segment birleştirme başladı.", flush=True)
+    print("[HLS] Yeniden deneme süresi: 4 saniye.", flush=True)
+    print("[HLS] Yerel adres: http://127.0.0.1:8090/", flush=True)
+
+    counter = 0
+
+    while True:
+        counter += 1
+        run_id = f"{int(time.time())}_{counter}"
+
+        try:
+            run_ffmpeg(run_id)
+        except KeyboardInterrupt:
+            print("\n[HLS] Kullanıcı tarafından durduruldu.", flush=True)
+            break
+        except FileNotFoundError:
+            print("[HATA] FFmpeg bulunamadı.", flush=True)
+            break
+        except Exception as error:
+            print("[HATA]", error, flush=True)
+
+        cleanup_runs()
+        print(f"[HLS] {RETRY_SECONDS} saniye sonra yeniden denenecek.", flush=True)
+        time.sleep(RETRY_SECONDS)
+
+
+if __name__ == "__main__":
+    main()
